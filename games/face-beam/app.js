@@ -1,25 +1,21 @@
-import {Expressions, features, facePose} from './expressions.mjs'
+import {Expressions} from './expressions.mjs'
+import {createTracker} from './tracker.mjs'
+import {mobile} from './device.js'
 
 export let expression = {}
 export const cameraActive = () => active
 const $ = selector => document.querySelector(selector)
 const video = $('video'), canvas = $('#screen canvas'), ctx = canvas.getContext('2d')
 const toggle = $('#toggle'), reset = $('#reset'), hint = $('#hint')
-let suspended = false
+let suspended = false, generation=0, pending=false
 export function suspendTracking(value) {
   suspended = value
+  generation++
+  clearTimeout(watchdog)
   if (active) clear(value ? '辨識已暫停' : '請面向鏡頭。')
 }
 
 let detector, session = 0, active = false, input, frame, watchdog
-
-async function loadModel() {
-  const {FaceLandmarker, FilesetResolver} = await import('./vision_bundle.mjs')
-  return FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks('./wasm'), {
-    baseOptions:{modelAssetPath:'./face_landmarker.task'},
-    runningMode:'VIDEO', numFaces:2, outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true
-  })
-}
 
 function meter(id,value=0,status='') {
   $(id+' meter').value = value
@@ -100,18 +96,16 @@ function draw(points,state) {
   ctx.restore()
 }
 
-function detect(now) {
-  const result = detector.detectForVideo(video,now)
+function applySample(result,now) {
   clearTimeout(watchdog)
   watchdog = setTimeout(()=>clear('影像中斷，請確認鏡頭。'),250)
-  if (result.faceBlendshapes.length !== 1) {
-    clear(result.faceBlendshapes.length ? '畫面中請只留一個人。' : '請將整張臉移到畫面中央，並保持光線充足。')
+  if (result.count !== 1) {
+    clear(result.count ? '畫面中請只留一個人。' : '請將整張臉移到畫面中央，並保持光線充足。')
     return
   }
-  const state = input.update(features(result.faceBlendshapes[0].categories),now,$('input').valueAsNumber,
-    facePose(result.facialTransformationMatrixes[0].data))
+  const state = input.update(result.values,now,$('input').valueAsNumber,result.pose)
   expression = state
-  draw(result.faceLandmarks[0],state)
+  draw(result.points,state)
   $('#badge').textContent = state.remaining ? '校正中' : '追蹤中'
   if (state.remaining) {
     hint.textContent = '請正視前方、放鬆並閉嘴，保持 '+Math.ceil(state.remaining/1000)+' 秒'
@@ -126,6 +120,8 @@ function detect(now) {
 }
 
 function calibrate() {
+  generation++
+  clearTimeout(watchdog)
   input=new Expressions()
   clear('請正對鏡頭，放鬆眉毛並閉嘴。')
 }
@@ -138,7 +134,7 @@ toggle.onclick=async()=>{
   toggle.textContent='取消'
   hint.textContent='請允許使用鏡頭，接著會載入本機辨識模型。'
   try {
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640}},audio:false})
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:mobile?480:640},frameRate:{ideal:mobile?20:30}},audio:false})
     if (token!==session) return stream.getTracks().forEach(t=>t.stop())
     stream.getVideoTracks()[0].onended=()=>{if(token===session) stop('鏡頭連線中斷，請重新開啟。')}
     video.srcObject=stream
@@ -147,22 +143,36 @@ toggle.onclick=async()=>{
     hint.textContent='正在載入臉部辨識模型…'
     await video.play()
     if (token!==session) return
-    detector ??= await loadModel()
-    if (token!==session) return
+    detector ??= createTracker(mobile).catch(error=>{detector=null;throw error})
+    const sample=await detector
+    if(token!==session)return
     reset.disabled=false
     calibrate()
-    let lastTime=-1
-    function loop() {
-      try {
-        if (!suspended && video.readyState>=2 && video.currentTime!==lastTime) {
-          lastTime=video.currentTime
-          detect(performance.now())
+    let lastTime=-1, lastSample=-Infinity
+    const period=mobile?65:30
+    async function capture(now,version){
+      pending=true
+      try{
+        const result=await sample(video,now)
+        if(token===session && version===generation && !suspended && performance.now()-now<250){
+          applySample(result,now)
         }
-        frame=requestAnimationFrame(loop)
-      } catch(error) {
+      }catch(error){
+        if(token!==session)return
         console.error(error)
         stop('辨識中斷，請重新開啟鏡頭。')
+      }finally{
+        pending=false
       }
+    }
+    // Never enqueue work behind a slow inference. Sample the newest frame only.
+    function loop(){
+      frame=requestAnimationFrame(loop)
+      const now=performance.now()
+      if(pending || suspended || now-lastSample<period || video.readyState<2 || video.currentTime===lastTime)return
+      lastTime=video.currentTime
+      lastSample=now
+      capture(now,generation)
     }
     loop()
   } catch(error) {

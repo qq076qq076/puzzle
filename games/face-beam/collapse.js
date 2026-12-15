@@ -1,3 +1,4 @@
+import {mobile} from './mobile.js'
 import * as T from './three.mjs'
 import * as C from './cannon-es.mjs'
 
@@ -12,7 +13,7 @@ function dustClouds(scene){
   map.needsUpdate=true
   const puffs=[]
   function emit(point,size){
-    if(puffs.length>=90)return
+    if(puffs.length>=(mobile?18:90))return
     const sprite=new T.Sprite(new T.SpriteMaterial({map,color:0xc6b49e,transparent:true,depthWrite:false}))
     sprite.position.copy(point)
     scene.add(sprite)
@@ -40,7 +41,7 @@ function dustClouds(scene){
 export function collapse(scene,objects,material){
   const world=new C.World({gravity:new C.Vec3(0,-9.81,0),allowSleep:true})
   world.broadphase=new C.SAPBroadphase(world)
-  world.solver.iterations=8
+  world.solver.iterations=mobile?5:8
   world.defaultContactMaterial.friction=.62
   world.defaultContactMaterial.restitution=.12
   const ground=new C.Body({shape:new C.Plane()})
@@ -151,7 +152,7 @@ export function collapse(scene,objects,material){
       for(const mass of masses){
         const box=mass.mesh.geometry.boundingBox.clone().applyMatrix4(mass.matrix)
         const extent=box.getSize(new T.Vector3()), center=box.getCenter(new T.Vector3())
-        const count=Math.min(9,Math.max(1,Math.round(extent.y/3.2)))
+        const count=Math.min(mobile?4:9,Math.max(1,Math.round(extent.y/(mobile?4.2:3.2))))
         const step=extent.y/count
         for(let k=0;k<count;k++){
           const y=box.min.y+(k+.5)*step
@@ -160,7 +161,7 @@ export function collapse(scene,objects,material){
             for(const axis of ['x','z']){
               const along=axis==='x'?'z':'x'
               const width=extent[along]-(axis==='x'?.65:0)
-              const slices=Math.min(3,Math.ceil(width/5))
+              const slices=Math.min(mobile?2:3,Math.ceil(width/(mobile?7.2:5)))
               for(let j=0;j<slices;j++){
                 const pos=new T.Vector3(center.x,y,center.z)
                 pos[axis]+=sign*(extent[axis]/2-.15)
@@ -182,7 +183,7 @@ export function collapse(scene,objects,material){
           // Cut the roof in its own coordinate system to preserve the slope.
           const q=new T.Quaternion()
           part.matrix.decompose(v,q,dims)
-          const nx=Math.ceil(dims.x/4), nz=Math.ceil(dims.z/4)
+          const nx=Math.ceil(dims.x/(mobile?6:4)), nz=Math.ceil(dims.z/(mobile?6:4))
           const tile=new T.Vector3(dims.x/nx*.95,dims.y*.8,dims.z/nz*.95)
           for(let x=0;x<nx;x++)for(let z=0;z<nz;z++){
             const pos=new T.Vector3(((x+.5)/nx-.5)*dims.x,0,((z+.5)/nz-.5)*dims.z)
@@ -217,8 +218,9 @@ export function collapse(scene,objects,material){
     const moving=active.size>0
     if(moving){
       const startStep=world.stepnumber
-      world.step(1/60,Math.min(dt,.15),9)
-      const simulated=(world.stepnumber-startStep)/60
+      const hz=mobile?40:60
+      world.step(1/hz,Math.min(dt,.15),mobile?3:9)
+      const simulated=(world.stepnumber-startStep)/hz
       for(const body of active){
         body.age+=simulated
         sync(body)

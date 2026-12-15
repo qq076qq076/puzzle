@@ -1,5 +1,6 @@
+import {mobile} from './mobile.js'
 import * as T from './three.mjs'
-import {RGBELoader} from './RGBELoader.js'
+
 
 const maps={
   stone:['brick_wall_001',3.3],
@@ -17,25 +18,26 @@ function image(name,color=false){
   const tex=pictures.load(url(name+'.jpg'))
   if(color)tex.colorSpace=T.SRGBColorSpace
   tex.wrapS=tex.wrapT=T.RepeatWrapping
-  tex.anisotropy=4
+  tex.anisotropy=mobile?1:4
   textures.set(name,tex)
   return tex
 }
 
 export function lighting(scene,invalidate){
   library.onProgress=invalidate
-  new RGBELoader(library).load(url('sky.hdr'),sky=>{
+  if(mobile)return
+  import('./RGBELoader.js').then(({RGBELoader})=>new RGBELoader(library).load(url('sky.hdr'),sky=>{
     sky.mapping=T.EquirectangularReflectionMapping
     scene.environment=scene.background=sky
     scene.backgroundIntensity=1.48
     const backdrop=scene.getObjectByName('fallback-sky')
     if(backdrop)scene.remove(backdrop)
     invalidate()
-  })
+  }))
 }
 
 export function surface(kind){
-  const material=new T.MeshStandardMaterial({roughness:.84,envMapIntensity:.16})
+  const material=mobile ? new T.MeshLambertMaterial() : new T.MeshStandardMaterial({roughness:.84,envMapIntensity:.16})
   if(typeof document==='undefined')return material
   if(kind==='glass'){
     material.roughness=.12
@@ -59,6 +61,8 @@ export function surface(kind){
   if(kind==='branches')material.map=image('branch_diff',true)
   if(kind==='lamp'){
     material.map=image('street_lamp_01_diff_1k',true)
+    material.map.flipY=false
+    if(mobile)return material
     material.normalMap=image('street_lamp_01_nor_gl_1k')
     material.metalnessMap=material.roughnessMap=image('street_lamp_01_arm_1k')
     material.metalness=1
@@ -67,8 +71,10 @@ export function surface(kind){
   if(!maps[kind])return material
   const [name,scale]=maps[kind]
   material.map=image(name+'_Diffuse',true)
-  material.normalMap=image(name+'_nor_gl')
-  material.roughnessMap=image(name+'_Rough')
+  if(!mobile){
+    material.normalMap=image(name+'_nor_gl')
+    material.roughnessMap=image(name+'_Rough')
+  }
   material.roughness=1
   // Planar projection in local metres preserves texel density on scaled instances.
   material.customProgramCacheKey=()=>kind
@@ -79,8 +85,12 @@ export function surface(kind){
       vec2 uvM=abs(normal.y)>.7?p.xz:(abs(normal.x)>.7?p.zy:p.xy);
       ${kind==='roof'?'uvM=uvM.yx;':''}
       vMapUv=uvM/${scale.toFixed(2)};
-      vNormalMapUv=vMapUv;
-      vRoughnessMapUv=vMapUv;
+      #ifdef USE_NORMALMAP
+        vNormalMapUv=vMapUv;
+      #endif
+      #ifdef USE_ROUGHNESSMAP
+        vRoughnessMapUv=vMapUv;
+      #endif
     `)
   }
   return material

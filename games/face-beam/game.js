@@ -1,3 +1,4 @@
+import {mobile,mobileBatches} from './mobile.js'
 import {lighting} from './surfaces.js'
 import {windTrails} from './wind.js'
 import * as T from './three.mjs'
@@ -11,18 +12,19 @@ const scene=new T.Scene(), camera=new T.PerspectiveCamera(64,1,.1,300)
 camera.position.y=12
 let renderer
 try {
-  renderer=new T.WebGLRenderer({antialias:true})
+  renderer=new T.WebGLRenderer({antialias:!mobile})
 } catch(error) {
   $('#hint').textContent='無法啟動 3D 畫面，請啟用 WebGL 或更換瀏覽器。'
   throw error
 }
-renderer.shadowMap.enabled=true
+renderer.shadowMap.enabled=!mobile
 renderer.shadowMap.type=T.PCFSoftShadowMap
 renderer.shadowMap.autoUpdate=false
 renderer.shadowMap.needsUpdate=true
 world.append(renderer.domElement)
 renderer.domElement.addEventListener('webglcontextrestored',()=>{dirty=true})
 const city=town(scene)
+const prepareView=mobile ? mobileBatches(scene,city.objects) : null
 const sun=scene.children.find(obj=>obj.isDirectionalLight)
 let lastShadow=-1
 let wasMoving=false, slowFrames=0, reduced=false
@@ -33,7 +35,7 @@ lighting(scene,()=>{
   renderer.shadowMap.needsUpdate=true
 })
 const trails=windTrails(scene)
-let blowing=false,windHeld=false
+let manualActive=true,blowing=false,windHeld=false
 function resize(){
   dirty=true
   const {clientWidth:w,clientHeight:h}=world
@@ -46,7 +48,8 @@ function resize(){
     sun.shadow.mapSize.set(shadowSize,shadowSize)
   }
   renderer.shadowMap.needsUpdate=true
-  renderer.setPixelRatio(Math.min(devicePixelRatio,reduced ? .78 : w<760?1.25:1.6))
+  const pixelBudget=mobile ? (reduced?220000:440000) : (reduced?900000:3600000)
+  renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.1:1.6,Math.sqrt(pixelBudget/(w*h))))
   renderer.setSize(w,h)
   camera.aspect=w/h
   camera.fov=w<h?78:64
@@ -181,7 +184,10 @@ $('#rebuild').onclick=()=>{
 const flashPoint=new T.Vector3()
 const farPoint=new T.Vector3()
 let blastHit=false
+let hadProgress=false
 function effects(beam){
+  if(!beam && !hadProgress)return
+  hadProgress=!!beam
   const w=fx.width,h=fx.height
   ctx.clearRect(0,0,w,h)
   if(beam && focus && damage>0){
@@ -195,12 +201,13 @@ function effects(beam){
 }
 
 const ray=new T.Raycaster(), delta=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
+let lastAimX, lastAimY, previousHit
 function update(now){
   const dt=T.MathUtils.clamp((now-last)/1000,0,.25)
   last=now
   if(menu.open){prevBlast=expression.blast;return}
   if(!reduced && time>1){
-    slowFrames=dt>.095?slowFrames+1:Math.max(0,slowFrames-1)
+    slowFrames=dt>(mobile ? .04 : .095)?slowFrames+1:Math.max(0,slowFrames-1)
     if(slowFrames>4){
       reduced=true
       resize()
@@ -212,11 +219,12 @@ function update(now){
   camera.rotation.set(pitch,-yaw,0,'YXZ')
   camera.updateMatrixWorld()
   const angle=(Math.round(yaw/deg)%360+360)%360
-  $('#bearing').textContent=['北・車站','東・風車','南・港口','西・夜市'][Math.round(angle/90)%4]+'　'+angle+'°'
+  const bearing=['北・車站','東・風車','南・港口','西・夜市'][Math.round(angle/90)%4]+'　'+angle+'°'
+  if($('#bearing').textContent!==bearing)$('#bearing').textContent=bearing
   const moving=city.update(dt)
   if(moving || wasMoving){
     dirty=true
-    if(!moving || time-lastShadow>(reduced?.35:.1)){
+    if(!moving || time-lastShadow>(reduced ? .35 : .1)){
       renderer.shadowMap.needsUpdate=true
       lastShadow=time
     }
@@ -226,10 +234,17 @@ function update(now){
   const smoothing=expression.aim ? 1-Math.exp(-dt*20) : 1
   aim.x+=(dx-aim.x)*smoothing
   aim.y+=(dy-aim.y)*smoothing
-  $('#aim').style.left=(1+aim.x)*50+'%'
-  $('#aim').style.top=(1-aim.y)*50+'%'
-  ray.setFromCamera(aim,camera)
-  const {target,point}=city.trace(ray)
+  if(!previousHit || dirty || previousHit.target?.broken || aim.x!==lastAimX || aim.y!==lastAimY){
+    if(lastAimX!==aim.x || lastAimY!==aim.y){
+      $('#aim').style.left=(1+aim.x)*50+'%'
+      $('#aim').style.top=(1-aim.y)*50+'%'
+      lastAimX=aim.x
+      lastAimY=aim.y
+    }
+    ray.setFromCamera(aim,camera)
+    previousHit=city.trace(ray)
+  }
+  const {target,point}=previousHit
   $('#aim').classList.toggle('lock',!!target)
   if((fire || (expression.blast && !prevBlast)) && time>=ready){
     ready=time+2
@@ -260,7 +275,8 @@ function update(now){
   blowing=windy
   if(trails(camera,ray.ray,time,range,windy))dirty=true
   $('#wind').classList.toggle('on',windy)
-  if(!cameraActive()){
+  if(!cameraActive() && (windy || beam || time<ready || manualActive)){
+    manualActive=!!(windy || beam || time<ready)
     $('#wind output').textContent=windy?'ON':''
     $('#wind meter').value=windy?1:0
     $('#eyes output').textContent=beam?'ON':''
@@ -269,7 +285,7 @@ function update(now){
     $('#mouth meter').value=1-Math.max(0,ready-time)/2
   }
   if(time<ready) $('#mouth output').textContent=(ready-time).toFixed(1)+'s'
-  $('#mouth').disabled=time<ready
+  if($('#mouth').disabled!==(time<ready))$('#mouth').disabled=time<ready
   $('#eyes').classList.toggle('on',!!beam)
   $('#mouth').classList.toggle('on',time<flash)
   const blast=time<flash
@@ -278,6 +294,7 @@ function update(now){
   effects(beam)
   // Face tracking and overlays keep running when the 3D view is stationary.
   if(dirty){
+    prepareView?.(camera)
     renderer.render(scene,camera)
     dirty=false
   }

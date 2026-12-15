@@ -1,3 +1,4 @@
+import {mobile} from './mobile.js'
 import {treeModel,carBody} from './detail.js'
 import {lampModel} from './surfaces.js'
 import {destructibles} from './destruction.js'
@@ -14,7 +15,7 @@ export function town(scene) {
   sun.shadow.mapSize.set(2048,2048)
   sun.shadow.normalBias=.042
   sun.shadow.bias=-.00015
-  scene.add(new T.HemisphereLight(0xe7f2ff,0xe4c9b2,1.12),sun)
+  scene.add(new T.HemisphereLight(0xe7f2ff,0xe4c9b2,mobile?1.55:1.12),sun)
   const sky=new T.Mesh(new T.SphereGeometry(230,48,24),new T.ShaderMaterial({
     side:T.BackSide,
     vertexShader:'varying float y; void main(){y=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -24,14 +25,14 @@ export function town(scene) {
   scene.add(sky)
   let seed=92
   const random=()=> (seed=seed*16807%2147483647)/2147483647
-  const cube=new T.BoxGeometry(), ball=new T.DodecahedronGeometry(1,1), cone=new T.ConeGeometry(1,1,8)
+  const cube=new T.BoxGeometry(), ball=new T.DodecahedronGeometry(1,mobile?0:1), cone=new T.ConeGeometry(1,1,8)
   const glass=new T.BoxGeometry(), roofTile=new T.BoxGeometry(), stone=new T.BoxGeometry(), street=new T.BoxGeometry()
   glass.name='glass'
   roofTile.name='roof'
   stone.name='stone'
   street.name='street'
-  const [branches,leaves]=treeModel()
-  const [,farLeaves]=treeModel(10)
+  const [branches,leaves]=treeModel(mobile?14:42)
+  const [,farLeaves]=treeModel(mobile?4:10)
   const lamp=lampModel()
   const paving=new T.BoxGeometry(),plaster=new T.BoxGeometry()
   paving.name='paving'
@@ -155,6 +156,7 @@ export function town(scene) {
     }
     for(let row=0;row<5;row++) for(let col=0;col<5;col++){
       const x=12+row*10,z=-12-col*10
+      const distant=mobile && x*x+z*z>1156
       const tower=row+col>=3 && random()<.42
       const h=tower?15+Math.floor(random()*6)*2.5:6+Math.floor(random()*3)*2.5
       const wall=[0xcf9776,0xe5dbcf,0xcc816b,0x95aa9f,0xd9bd91][Math.floor(random()*5)]
@@ -180,7 +182,7 @@ export function town(scene) {
         if(tower){
           const glassTint=[0x214669,0x2d6d8b,0x396381,0x285581][(row+col+side)%4]
           add(x,floor,z,7.15,1.42,7.15,glassTint,glass)
-          for(const k of [-2.4,-.8,.8,2.4]){
+          if(!distant)for(const k of [-2.4,-.8,.8,2.4]){
             add(x+k,floor,z+3.59,.11,1.5,.1,0xa3c6d8)
             add(x-3.59,floor,z+k,.1,1.5,.11,0xa3c6d8)
           }
@@ -191,6 +193,7 @@ export function town(scene) {
           const pane=random()<.10?0xf9c882:dark
           add(x+k,floor,z+3.51,1.1,1.4,.1,pane)
           add(x-3.51,floor,z+k,.1,1.4,1.1,pane)
+          if(distant)continue
           for(const side of [-1,1]){
             add(x+k+side*.6,floor,z+3.57,.1,1.55,.13,white)
             add(x-3.57,floor,z+k+side*.6,.13,1.55,.1,white)
@@ -202,7 +205,7 @@ export function town(scene) {
           add(x+k,floor-.75,z+3.6,1.4,.15,.32,white)
           add(x-3.6,floor-.75,z+k,.32,.15,1.4,white)
         }
-        if(floor===4.5){
+        if(!distant && floor===4.5){
           add(x,floor-.7,z+3.88,5,.2,.9,white)
           add(x,floor-.4,z+4.28,5,.55,.16,roof)
           for(let j=-2;j<=2;j++)add(x+j,floor,z+4.05,.55,.32,.36,0x36ab64,ball)
@@ -210,6 +213,12 @@ export function town(scene) {
       }
       add(x,1.55,z+3.51,5.9,2.6,.15,dark)
       add(x-3.51,1.55,z,.15,2.6,5.9,dark)
+      if(distant){
+        // One canopy per side keeps the same collision envelope as the stripes.
+        add(x,3,z+4,7,.38,1.35,roof)
+        add(x-4,3,z,1.35,.38,7,roof)
+        continue
+      }
       for(let i=-3;i<=3;i++){
         const shade=i%2?roof:white
         add(x+i,3,z+4,1,.38,1.35,shade)
