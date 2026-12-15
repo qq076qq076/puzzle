@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540">
+<defs>
+<pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3" fill="#10237e"/></pattern>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#121963"/><stop offset="1" stop-color="#3266ff"/></linearGradient>
+<g id="spark" fill="#fff781"><path d="M0 -32L6 -6L22 0L6 6L0 32L-6 6L-22 0L-6 -6Z"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0H800V540H0Z"/>
+<path fill="url(#dots)" opacity=".55" d="M0 0H800V540H0Z"/>
+<path fill="#497cff" d="M0 45L350 241L0 98M100 0L350 220L176 0M320 0L378 210L353 0M570 0L436 231L663 0M800 82L510 222L800 31M800 450L456 280L800 496M620 540L446 305L710 540M20 540L333 310L115 540M0 433L275 310L0 396"/>
+<path fill="#fff" d="M0 162L233 222L0 174M685 0L493 170L708 0M800 139L590 215L800 151M0 483L225 336L0 497"/>
+<path fill="#ff9634" stroke="#171a2d" stroke-width="7" d="M205 296L94 253L208 221L123 94L282 145L255 25L373 111L467 13L481 127L649 76L574 210L736 255L573 302L674 429L486 370L505 493L367 387L212 457L239 341L91 377Z"/>
+<g stroke="#161b30" stroke-width="10" stroke-linejoin="round" transform="rotate(-8 400 260)">
+<path fill="#ffd72d" d="M204 470Q215 375 351 354H450Q581 373 603 470L536 550H240Z"/>
+<path fill="#161b30" d="M301 368L399 465L493 362Z"/>
+<rect x="224" y="210" width="352" height="96" rx="25" fill="#fe5536"/>
+<path fill="#ffd52e" d="M258 260V183Q265 94 397 85Q532 92 542 183V260L512 344L447 396H353L288 344Z"/>
+<path fill="#ff922b" stroke="none" d="M264 253L307 275L325 335L378 390H354L292 340ZM536 183L509 223L483 331L421 390H446L508 339L536 260Z"/>
+<path fill="white" stroke="none" d="M282 181Q299 103 407 108L354 124L337 149Z"/>
+<path fill="#242943" d="M255 186L399 222L545 186L525 282L445 310L399 278L353 310L275 282Z"/>
+<path fill="#ed4938" d="M358 347L378 320H423L442 347L420 370H381Z"/>
+<path stroke="white" stroke-width="6" d="M383 341H417"/>
+<path stroke="#ff314c" stroke-width="34" d="M365 263L-60 385M436 263L862 383"/>
+<path stroke="#fff8c1" stroke-width="13" d="M365 263L-60 385M436 263L862 383"/>
+<path stroke="white" stroke-width="4" d="M350 245L98 302M440 285L665 366"/>
+<use href="#spark" x="342" y="265" stroke="none"/><use href="#spark" x="463" y="268" stroke="none"/>
+</g>
+<use href="#spark" x="674" y="150"/><use href="#spark" x="125" y="411"/><use href="#spark" x="208" y="71"/>
+</svg>

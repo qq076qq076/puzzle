@@ -1,0 +1,285 @@
+import {lighting} from './surfaces.js'
+import {windTrails} from './wind.js'
+import * as T from './three.mjs'
+import {createLasers} from './lasers.mjs'
+import {town} from './town.js'
+import {expression, cameraActive, suspendTracking} from './app.js'
+
+const $=s=>document.querySelector(s)
+const world=$('#world'), fx=$('#fx'), ctx=fx.getContext('2d'), menu=$('dialog')
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(64,1,.1,300)
+camera.position.y=12
+let renderer
+try {
+  renderer=new T.WebGLRenderer({antialias:true})
+} catch(error) {
+  $('#hint').textContent='無法啟動 3D 畫面，請啟用 WebGL 或更換瀏覽器。'
+  throw error
+}
+renderer.shadowMap.enabled=true
+renderer.shadowMap.type=T.PCFSoftShadowMap
+renderer.shadowMap.autoUpdate=false
+renderer.shadowMap.needsUpdate=true
+world.append(renderer.domElement)
+renderer.domElement.addEventListener('webglcontextrestored',()=>{dirty=true})
+const city=town(scene)
+const sun=scene.children.find(obj=>obj.isDirectionalLight)
+let lastShadow=-1
+let wasMoving=false, slowFrames=0, reduced=false
+const lasers=createLasers(scene)
+let dirty=true
+lighting(scene,()=>{
+  dirty=true
+  renderer.shadowMap.needsUpdate=true
+})
+const trails=windTrails(scene)
+let blowing=false,windHeld=false
+function resize(){
+  dirty=true
+  const {clientWidth:w,clientHeight:h}=world
+  fx.width=w
+  fx.height=h
+  const shadowSize=reduced ? 512 : w<760 || h<500 ? 1024 : 2048
+  if(sun.shadow.mapSize.x!==shadowSize){
+    sun.shadow.map?.dispose()
+    sun.shadow.map=null
+    sun.shadow.mapSize.set(shadowSize,shadowSize)
+  }
+  renderer.shadowMap.needsUpdate=true
+  renderer.setPixelRatio(Math.min(devicePixelRatio,reduced ? .78 : w<760?1.25:1.6))
+  renderer.setSize(w,h)
+  camera.aspect=w/h
+  camera.fov=w<h?78:64
+  camera.updateProjectionMatrix()
+}
+resize()
+window.addEventListener('resize',resize)
+
+const deg=Math.PI/180, limit=85*deg
+const aim=new T.Vector2()
+const homePitch=-9*deg
+let yaw=0,pitch=homePitch,lastPose,gyro=false,gyroTimer
+const keys=new Set()
+let drag,held=false,fire=false
+function rotate(dx,dy){
+  yaw+=dx
+  pitch=T.MathUtils.clamp(pitch+dy,-limit,limit)
+}
+function center(){
+  yaw=0
+  pitch=homePitch
+  lastPose=null
+}
+$('#center').onclick=center
+world.onpointerdown=e=>{
+  world.setPointerCapture(e.pointerId)
+  drag=e
+}
+world.onpointermove=e=>{
+  if(drag?.pointerId!==e.pointerId)return
+  rotate((drag.clientX-e.clientX)*.004,(e.clientY-drag.clientY)*.004)
+  drag=e
+}
+world.onlostpointercapture=()=>drag=null
+function disableMotion(message){
+  clearTimeout(gyroTimer)
+  gyro=false
+  lastPose=null
+  $('#gyro').classList.remove('on')
+  $('#gyro').textContent='體感'
+  if(message) $('#hint').textContent=message
+}
+$('#gyro').onclick=async()=>{
+  if(gyro)return disableMotion()
+  try{
+    if(!window.DeviceOrientationEvent)throw Error()
+    if(DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission()!=='granted')throw Error()
+    gyro=true
+    $('#gyro').textContent='等待中'
+    gyroTimer=setTimeout(()=>disableMotion('沒有感測資料，請拖曳畫面轉向。'),3000)
+  }catch{disableMotion('無法啟用體感，請拖曳畫面轉向。')}
+}
+window.addEventListener('deviceorientation',e=>{
+  if(!gyro || menu.open || [e.alpha,e.beta,e.gamma].some(v=>v==null))return
+  clearTimeout(gyroTimer)
+  $('#gyro').classList.add('on')
+  $('#gyro').textContent='體感中'
+  // The viewing direction is the outward vector through the back of the phone.
+  const v=new T.Vector3(0,0,-1).applyEuler(new T.Euler(e.beta*deg,e.gamma*deg,e.alpha*deg,'ZXY'))
+  const pose={yaw:Math.atan2(v.x,v.y),pitch:Math.asin(T.MathUtils.clamp(v.z,-1,1))}
+  if(lastPose){
+    const delta=pose.yaw-lastPose.yaw
+    rotate(Math.atan2(Math.sin(delta),Math.cos(delta)),pose.pitch-lastPose.pitch)
+  }
+  lastPose=pose
+})
+
+function release(){
+  keys.clear()
+  drag=null
+  held=fire=windHeld=false
+  city.clearWind()
+  lastPose=null
+}
+function pause(){
+  release()
+  if(!menu.open){
+    suspendTracking(true)
+    menu.showModal()
+  }
+}
+$('#pause').onclick=pause
+$('#resume').onclick=()=>menu.close()
+menu.onclose=()=>{
+  release()
+  suspendTracking(false)
+  document.activeElement.blur()
+}
+window.addEventListener('blur',release)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
+window.addEventListener('orientationchange',pause)
+window.addEventListener('keydown',e=>{
+  if(menu.open || e.altKey || e.ctrlKey || e.metaKey)return
+  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyF','KeyR','Escape'].includes(e.code))return
+  e.preventDefault()
+  if(e.repeat)return
+  keys.add(e.code)
+  if(e.code==='Escape')pause()
+  if(e.code==='KeyR')center()
+  if(e.code==='KeyF')fire=true
+})
+window.addEventListener('keyup',e=>keys.delete(e.code))
+$('#eyes').onpointerdown=e=>{
+  e.currentTarget.setPointerCapture(e.pointerId)
+  held=true
+}
+$('#eyes').onlostpointercapture=()=>held=false
+$('#wind').onpointerdown=e=>{
+  e.currentTarget.setPointerCapture(e.pointerId)
+  windHeld=true
+}
+$('#wind').onlostpointercapture=()=>windHeld=false
+$('#mouth').onclick=()=>fire=true
+
+let time=0,last=performance.now(),hits=0,focus,damage=0,ready=0,flash=0,prevBlast=false
+function demolish(obj,impact,blast=false){
+  city.destroy(obj,impact,blast)
+  renderer.shadowMap.needsUpdate=true
+  dirty=true
+  $('#hits').textContent=++hits
+}
+$('#rebuild').onclick=()=>{
+  city.reset()
+  dirty=true
+  renderer.shadowMap.needsUpdate=true
+  $('#hits').textContent=hits=ready=flash=damage=0
+  focus=null
+  center()
+  menu.close()
+}
+
+const flashPoint=new T.Vector3()
+const farPoint=new T.Vector3()
+let blastHit=false
+function effects(beam){
+  const w=fx.width,h=fx.height
+  ctx.clearRect(0,0,w,h)
+  if(beam && focus && damage>0){
+    ctx.beginPath()
+    ctx.arc(w*(1+aim.x)/2,h*(1-aim.y)/2,23,-Math.PI/2,Math.PI*(2*Math.min(1,damage/focus.duration)-.5))
+    ctx.lineWidth=5
+    ctx.strokeStyle='#ffdc2d'
+    ctx.stroke()
+  }
+
+}
+
+const ray=new T.Raycaster(), delta=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
+function update(now){
+  const dt=T.MathUtils.clamp((now-last)/1000,0,.25)
+  last=now
+  if(menu.open){prevBlast=expression.blast;return}
+  if(!reduced && time>1){
+    slowFrames=dt>.095?slowFrames+1:Math.max(0,slowFrames-1)
+    if(slowFrames>4){
+      reduced=true
+      resize()
+    }
+  }
+  time+=dt
+  rotate(delta('ArrowRight','ArrowLeft')*120*deg*dt,delta('ArrowUp','ArrowDown')*75*deg*dt)
+  if(camera.rotation.x!==pitch || camera.rotation.y!==-yaw)dirty=true
+  camera.rotation.set(pitch,-yaw,0,'YXZ')
+  camera.updateMatrixWorld()
+  const angle=(Math.round(yaw/deg)%360+360)%360
+  $('#bearing').textContent=['北・車站','東・風車','南・港口','西・夜市'][Math.round(angle/90)%4]+'　'+angle+'°'
+  const moving=city.update(dt)
+  if(moving || wasMoving){
+    dirty=true
+    if(!moving || time-lastShadow>(reduced?.35:.1)){
+      renderer.shadowMap.needsUpdate=true
+      lastShadow=time
+    }
+  }
+  wasMoving=moving
+  const [dx,dy]=expression.aim ?? [0,0]
+  const smoothing=expression.aim ? 1-Math.exp(-dt*20) : 1
+  aim.x+=(dx-aim.x)*smoothing
+  aim.y+=(dy-aim.y)*smoothing
+  $('#aim').style.left=(1+aim.x)*50+'%'
+  $('#aim').style.top=(1-aim.y)*50+'%'
+  ray.setFromCamera(aim,camera)
+  const {target,point}=city.trace(ray)
+  $('#aim').classList.toggle('lock',!!target)
+  if((fire || (expression.blast && !prevBlast)) && time>=ready){
+    ready=time+2
+    flash=time+.25
+    blastHit=!!point
+    if(point){
+      flashPoint.copy(point)
+      for(const obj of city.objects){
+        if(!obj.broken && obj.box.distanceToPoint(point)<=8)demolish(obj,point,true)
+      }
+    }else ray.ray.at(100,flashPoint)
+  }
+  prevBlast=expression.blast
+  fire=false
+  const beam=(held || keys.has('Space') || expression.beam) && time>=flash
+  if(!beam || target!==focus)damage=0
+  focus=target
+  if(beam && target){
+    damage+=dt
+    if(damage>=target.duration)demolish(target,point)
+  }
+  const windy=!!(windHeld || keys.has('KeyW') || expression.wind) && time>=flash
+  const range=Math.min(45,point?camera.position.distanceTo(point):45)
+  if(windy){
+    hits+=city.blow(ray.ray,range,dt)
+    $('#hits').textContent=hits
+  }else if(blowing)city.clearWind()
+  blowing=windy
+  if(trails(camera,ray.ray,time,range,windy))dirty=true
+  $('#wind').classList.toggle('on',windy)
+  if(!cameraActive()){
+    $('#wind output').textContent=windy?'ON':''
+    $('#wind meter').value=windy?1:0
+    $('#eyes output').textContent=beam?'ON':''
+    $('#eyes meter').value=beam?1:0
+    $('#mouth output').textContent=''
+    $('#mouth meter').value=1-Math.max(0,ready-time)/2
+  }
+  if(time<ready) $('#mouth output').textContent=(ready-time).toFixed(1)+'s'
+  $('#mouth').disabled=time<ready
+  $('#eyes').classList.toggle('on',!!beam)
+  $('#mouth').classList.toggle('on',time<flash)
+  const blast=time<flash
+  const end=blast ? flashPoint : point ?? ray.ray.at(100,farPoint)
+  if(lasers(camera,end,time,beam,blast,blast ? blastHit : !!point,1-(flash-time)/.25))dirty=true
+  effects(beam)
+  // Face tracking and overlays keep running when the 3D view is stationary.
+  if(dirty){
+    renderer.render(scene,camera)
+    dirty=false
+  }
+}
+renderer.setAnimationLoop(update)

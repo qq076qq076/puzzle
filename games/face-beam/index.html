@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>顏面發光！｜小鎮大破壞</title>
+<link rel="stylesheet" href="game.css">
+<body>
+<main>
+<div id="world"></div><canvas id="fx"></canvas>
+<header><h1>顏面發光<span>!</span></h1><b>摧毀　<output id="hits">0</output></b></header>
+<div id="bearing"></div>
+<nav><button id="center">置中</button><button id="gyro">體感</button><button id="pause">暫停</button></nav>
+<div id="aim"></div>
+<div id="screen">
+<video playsinline muted autoplay></video><canvas></canvas>
+<span id="badge">鏡頭未開啟</span>
+<button id="reset" disabled>校正</button>
+</div>
+<footer>
+<div id="hint" role="status">轉頭瞄準城鎮，方向鍵或拖曳環視</div>
+<div id="actions">
+<button id="eyes">雙眼雷射 <output></output><small>睜眼 · 空白鍵</small><meter min="0" max="1" value="0"></meter></button>
+<button id="wind">吹風 <output></output><small>嘟嘴 · 按住 W</small><meter min="0" max="1" value="0"></meter></button>
+<button id="toggle">開啟鏡頭</button>
+<button id="mouth">光炮 <output></output><small>張大嘴巴 · F</small><meter min="0" max="1" value="0"></meter></button>
+</div>
+<small>鏡頭僅供本機辨識，不錄影、不上傳</small>
+</footer>
+<dialog>
+<h2>小鎮大破壞</h2>
+<p>用方向鍵或拖曳環視小鎮，按 R 置中。手機可啟用體感，讓螢幕保持朝向自己。</p>
+<p>鏡頭校正後，左右轉頭或抬頭低頭瞄準。睜大雙眼，或皺眉搭配瞇眼、皺鼻，即可持續發射，張嘴發射範圍光炮，閉嘴後等 2 秒再發。嘟嘴或按住 W 持續吹風，可吹倒街邊物件並推動瓦礫。也可直接按住空白鍵發射雷射或按 F 放光炮。</p>
+<label>表情靈敏度<input type="range" min="0" max="100" value="50"></label>
+<p><a href="lab.html">表情實驗室</a></p>
+<button id="resume">繼續遊戲</button> <button id="rebuild">重建城鎮</button>
+</dialog>
+</main>
+<script type="module" src="game.js"></script>
+</body></html>

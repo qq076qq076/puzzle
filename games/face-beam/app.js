@@ -1,0 +1,175 @@
+import {Expressions, features, facePose} from './expressions.mjs'
+
+export let expression = {}
+export const cameraActive = () => active
+const $ = selector => document.querySelector(selector)
+const video = $('video'), canvas = $('#screen canvas'), ctx = canvas.getContext('2d')
+const toggle = $('#toggle'), reset = $('#reset'), hint = $('#hint')
+let suspended = false
+export function suspendTracking(value) {
+  suspended = value
+  if (active) clear(value ? '辨識已暫停' : '請面向鏡頭。')
+}
+
+let detector, session = 0, active = false, input, frame, watchdog
+
+async function loadModel() {
+  const {FaceLandmarker, FilesetResolver} = await import('./vision_bundle.mjs')
+  return FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks('./wasm'), {
+    baseOptions:{modelAssetPath:'./face_landmarker.task'},
+    runningMode:'VIDEO', numFaces:2, outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true
+  })
+}
+
+function meter(id,value=0,status='') {
+  $(id+' meter').value = value
+  $(id+' output').textContent = status || Math.round(value*100)+'%'
+}
+
+function clear(message) {
+  expression = {}
+  input?.lost()
+  ctx.clearRect(0,0,canvas.width,canvas.height)
+  meter('#eyes')
+  meter('#mouth')
+  meter('#wind')
+  hint.textContent = message
+  $('#badge').textContent = active ? '等待辨識' : '鏡頭未開啟'
+}
+
+export function stop(message='鏡頭已關閉。再次開啟即可重新校正。') {
+  active = false
+  session++
+  cancelAnimationFrame(frame)
+  clearTimeout(watchdog)
+  video.srcObject?.getTracks().forEach(t=>t.stop())
+  video.srcObject = null
+  input = null
+  $('#screen').classList.remove('live')
+  toggle.textContent = '開啟鏡頭'
+  reset.disabled = true
+  clear(message)
+}
+
+function draw(points,state) {
+  const w = video.videoWidth, h = video.videoHeight
+  if (canvas.width!==w || canvas.height!==h) {
+    canvas.width=w
+    canvas.height=h
+  }
+  ctx.clearRect(0,0,w,h)
+  ctx.save()
+  ctx.scale(w,h)
+  ctx.fillStyle='#83ffde'
+  for (const i of [33,133,362,263,70,105,107,336,334,300,61,291,13,14,1]) {
+    const {x,y}=points[i]
+    ctx.beginPath()
+    ctx.arc(x,y,.003,0,2*Math.PI)
+    ctx.fill()
+  }
+  function ray(x,y,end,color,size) {
+    ctx.shadowColor=color
+    ctx.shadowBlur=18
+    ctx.lineCap='round'
+    ctx.beginPath()
+    ctx.moveTo(x,y)
+    ctx.lineTo(end,endY)
+    ctx.lineWidth=size
+    ctx.strokeStyle=color
+    ctx.stroke()
+    ctx.lineWidth=size*.38
+    ctx.strokeStyle='white'
+    ctx.stroke()
+  }
+  const [dx,dy]=state.aim ?? [0,0]
+  const endX=.5-dx*.55, endY=.5-dy*.55
+  if (state.beam) {
+    for (const i of [468,473]) ray(points[i].x,points[i].y,endX,'#ff173d',.018)
+  }
+  if (state.blast) ray((points[13].x+points[14].x)/2,(points[13].y+points[14].y)/2,endX,'#00caff',.085)
+  if(state.wind){
+    const x=(points[13].x+points[14].x)/2, y=(points[13].y+points[14].y)/2
+    ctx.strokeStyle='#a5ffe8'
+    ctx.lineWidth=.006
+    for(let i=0;i<3;i++){
+      ctx.beginPath()
+      ctx.arc(x,y+.035+i*.035,.018+.023*i,-.3,Math.PI+.3)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
+function detect(now) {
+  const result = detector.detectForVideo(video,now)
+  clearTimeout(watchdog)
+  watchdog = setTimeout(()=>clear('影像中斷，請確認鏡頭。'),250)
+  if (result.faceBlendshapes.length !== 1) {
+    clear(result.faceBlendshapes.length ? '畫面中請只留一個人。' : '請將整張臉移到畫面中央，並保持光線充足。')
+    return
+  }
+  const state = input.update(features(result.faceBlendshapes[0].categories),now,$('input').valueAsNumber,
+    facePose(result.facialTransformationMatrixes[0].data))
+  expression = state
+  draw(result.faceLandmarks[0],state)
+  $('#badge').textContent = state.remaining ? '校正中' : '追蹤中'
+  if (state.remaining) {
+    hint.textContent = '請正視前方、放鬆並閉嘴，保持 '+Math.ceil(state.remaining/1000)+' 秒'
+    return
+  }
+  meter('#eyes',state.eyes,state.beam?'發射中':'')
+  meter('#mouth',state.mouth,state.blast?'發射！':state.cooldown?(state.cooldown/1000).toFixed(1)+'s':'')
+  meter('#wind',state.puff,state.wind?'吹風中':'')
+  const message = state.wind ? '持續嘟嘴，轉頭把街景和瓦礫吹走！' : state.blast ? '嘴部雷射炮！' : state.beam ? '雙眼雷射發射中！' :
+    !state.armed ? '請先閉嘴，再張嘴發射。' : '轉頭瞄準，睜眼發射、張嘴放炮、嘟嘴吹風。'
+  if (hint.textContent!==message) hint.textContent=message
+}
+
+function calibrate() {
+  input=new Expressions()
+  clear('請正對鏡頭，放鬆眉毛並閉嘴。')
+}
+reset.onclick=calibrate
+toggle.onclick=async()=>{
+  if (active) return stop()
+  if (!navigator.mediaDevices?.getUserMedia) return stop('請用 HTTPS 或 localhost 在支援攝影機的瀏覽器開啟。')
+  const token=++session
+  active=true
+  toggle.textContent='取消'
+  hint.textContent='請允許使用鏡頭，接著會載入本機辨識模型。'
+  try {
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640}},audio:false})
+    if (token!==session) return stream.getTracks().forEach(t=>t.stop())
+    stream.getVideoTracks()[0].onended=()=>{if(token===session) stop('鏡頭連線中斷，請重新開啟。')}
+    video.srcObject=stream
+    $('#screen').classList.add('live')
+    toggle.textContent='關閉鏡頭'
+    hint.textContent='正在載入臉部辨識模型…'
+    await video.play()
+    if (token!==session) return
+    detector ??= await loadModel()
+    if (token!==session) return
+    reset.disabled=false
+    calibrate()
+    let lastTime=-1
+    function loop() {
+      try {
+        if (!suspended && video.readyState>=2 && video.currentTime!==lastTime) {
+          lastTime=video.currentTime
+          detect(performance.now())
+        }
+        frame=requestAnimationFrame(loop)
+      } catch(error) {
+        console.error(error)
+        stop('辨識中斷，請重新開啟鏡頭。')
+      }
+    }
+    loop()
+  } catch(error) {
+    if (token!==session) return
+    console.error(error)
+    stop(({NotAllowedError:'未取得鏡頭權限，請在瀏覽器網站設定中允許攝影機。',NotFoundError:'找不到攝影機，請確認裝置已連接。',NotReadableError:'鏡頭可能被其他程式占用，請關閉後重試。'})[error.name] || '無法啟動辨識，請重新整理並確認模型檔案可用。')
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden && active) stop()})
+window.addEventListener('pagehide',()=>stop())

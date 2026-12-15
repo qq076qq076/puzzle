@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>顏面發光！｜表情實驗室</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<main>
+<header><h1>顏面發光<span>!</span></h1><strong>表情實驗室</strong></header>
+<div class="layout">
+<section>
+<div id="screen">
+<video playsinline muted autoplay></video><canvas></canvas>
+<div id="badge">鏡頭未開啟</div>
+<button id="toggle">開啟鏡頭</button>
+</div>
+<p id="hint" role="status">允許使用攝影機後，請面向鏡頭，先放鬆表情 2 秒。</p>
+</section>
+<aside>
+<h2>表情招式</h2>
+<article id="eyes">
+<svg viewBox="0 0 60 54"><path d="M4 11L28 23Q10 42 4 11M56 11L32 23Q50 42 56 11" fill="white"/><path d="M6 42L18 23M40 42L44 23" stroke="#ff463c" stroke-width="6"/></svg>
+<h3>雙眼雷射</h3><small>睜大雙眼，或皺眉搭配瞇眼、皺鼻</small>
+<meter min="0" max="1" value="0" aria-label="雙眼雷射強度"></meter><output>0%</output>
+</article>
+<article id="mouth">
+<svg viewBox="0 0 60 54"><ellipse cx="27" cy="25" rx="18" ry="21" fill="#1b2033"/><path d="M12 15Q27 22 42 15Q28 -6 12 15" fill="white"/><path d="M21 34Q24 21 34 25L57 39L48 52Z" fill="#48edff"/></svg>
+<h3>嘴部雷射炮</h3><small>張大嘴巴，閉嘴後可再次發射</small>
+<meter min="0" max="1" value="0" aria-label="嘴部雷射炮強度"></meter><output>0%</output>
+</article>
+<article id="wind">
+<svg viewBox="0 0 60 54"><path d="M5 18H36a7 7 0 1 0-7-7M2 27H47a7 7 0 1 0-7-7M8 36H36a7 7 0 1 1-7 7" fill="none"/></svg>
+<h3>吹風</h3><small>嘟起雙唇，保持嘴巴微閉</small>
+<meter min="0" max="1" value="0" aria-label="吹風強度"></meter><output>0%</output>
+</article>
+<label>觸發靈敏度<input type="range" min="0" max="100" value="50"><span>低</span><span>高</span></label>
+<button id="reset" disabled>重新校正</button>
+</aside>
+</div>
+<footer><a href="./">進入小鎮</a>　●　僅在本機即時辨識，不錄影、不上傳、不使用麥克風。</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body></html>
