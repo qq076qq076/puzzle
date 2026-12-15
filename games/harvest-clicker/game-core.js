@@ -151,6 +151,37 @@ function getHarvester(id) { return harvesterById.get(id); }
 function getSprinkler(id) { return sprinklerById.get(id); }
 function getFertilizer(id) { return fertilizerById.get(id); }
 function getDecoration(id) { return decorationById.get(id); }
+
+// Coordinates are in grid units. One edge spans the two neighbouring junctions.
+function decorationGeometry(slot, item, project) {
+  const corner = slot.slotType === "corner";
+  const vertical = slot.direction === "vertical";
+  const row = slot.row + (corner || !vertical ? .5 : 0);
+  const col = slot.col + (corner || vertical ? .5 : 0);
+  const across = item.footprint / 2;
+  const along = corner ? across : .5;
+  const dr = vertical ? along : across;
+  const dc = vertical ? across : along;
+  const outline = [[-dr,-dc],[-dr,dc],[dr,dc],[dr,-dc]].map(([r,c]) => project(row+r, col+c));
+  const flip = vertical && !item.imageVertical;
+  const count = item.layer === "ground" ? 5 : 1;
+  const parts = Array.from({ length: count }, (_, i) => {
+    const t = (i + .5) / count - .5;
+    const point = project(row + (vertical ? t : 0), col + (vertical ? 0 : t));
+    return { x: point.x + (flip ? -item.offsetX : item.offsetX), y: point.y + item.contactOffsetY };
+  });
+  return { outline, parts, flip, depth: item.layer === "ground" ? -1 : project(row, col).y + item.contactOffsetY };
+}
+
+function decorationSlotsConflict(a, b) {
+  if (a.slotType === b.slotType) {
+    return a.row === b.row && a.col === b.col && (a.direction || "") === (b.direction || "");
+  }
+  const [edge, corner] = a.slotType === "edge" ? [a,b] : [b,a];
+  return edge.direction === "vertical"
+    ? edge.col === corner.col && (corner.row === edge.row || corner.row === edge.row - 1)
+    : edge.row === corner.row && (corner.col === edge.col || corner.col === edge.col - 1);
+}
 function getProductPrice(kind, item) { return kind === "seed" ? item?.seedCost : item?.cost; }
 
 function fertilizerStacksForCell(cell) {
@@ -919,7 +950,7 @@ function validateState(state) {
   if (!state.decorations.every((placed) => {
     const decoration = getDecoration(placed?.id);
     return Boolean(decoration)
-      && placed.slotType === decoration.slotType
+      && (placed.slotType === decoration.slotType || (placed.id === "wood_gate" && placed.slotType === "corner"))
       && Number.isInteger(placed.row)
       && Number.isInteger(placed.col)
       && (placed.slotType === "corner" || placed.direction === "horizontal" || placed.direction === "vertical");
@@ -928,6 +959,7 @@ function validateState(state) {
 }
 
 globalThis.HarvestCore = Object.freeze({
+  decorationGeometry, decorationSlotsConflict,
   BOARD_SIZE, PLOT_GRID_SIZE, INITIAL_PLOT_ID, INITIAL_PLOT_IDS, SAVE_VERSION, PLANTS, TOOLS, PLOTS,
   HARVESTERS, SPRINKLERS, FERTILIZERS, DECORATIONS, getPlant, getTool,
   getHarvester, getSprinkler, getFertilizer, getDecoration, getProductPrice, plotIdForIndex,

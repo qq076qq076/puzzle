@@ -512,42 +512,12 @@
       this.hideUnusedDeviceObjects(usedObjects);
     }
 
-    decorationPoint(slot) {
-      if (!slot) return null;
-      if (slot.slotType === "corner") return worldPoint(slot.row + .5, slot.col + .5);
-      if (slot.direction === "vertical") return worldPoint(slot.row, slot.col + .5);
-      return worldPoint(slot.row + .5, slot.col);
-    }
-
-    drawDecorationFootprint(slot, item, valid) {
-      const point = this.decorationPoint(slot);
-      if (!point || !item) return;
-      const width = Math.max(36, safeNumber(item.renderWidth, item.slotType === "edge" ? 62 : 48));
+    drawDecorationFootprint(outline, valid) {
       const color = valid ? 0x9bea9f : 0xff896f;
-      this.overlays.fillStyle(color, .2);
-      this.overlays.lineStyle(2.5, color, .92);
-      if (item.slotType === "edge") {
-        const angle = slot.direction === "vertical" ? -Math.atan2(TILE_H, TILE_W) : Math.atan2(TILE_H, TILE_W);
-        const halfWidth = width / 2;
-        const halfHeight = Math.max(8, Math.min(13, width * .16));
-        const along = { x: Math.cos(angle), y: Math.sin(angle) };
-        const across = { x: -along.y, y: along.x };
-        const corners = [
-          { x: point.x - along.x * halfWidth - across.x * halfHeight, y: point.y - along.y * halfWidth - across.y * halfHeight },
-          { x: point.x + along.x * halfWidth - across.x * halfHeight, y: point.y + along.y * halfWidth - across.y * halfHeight },
-          { x: point.x + along.x * halfWidth + across.x * halfHeight, y: point.y + along.y * halfWidth + across.y * halfHeight },
-          { x: point.x - along.x * halfWidth + across.x * halfHeight, y: point.y - along.y * halfWidth + across.y * halfHeight }
-        ];
-        this.overlays.beginPath();
-        this.overlays.moveTo(corners[0].x, corners[0].y);
-        for (let index = 1; index < corners.length; index += 1) this.overlays.lineTo(corners[index].x, corners[index].y);
-        this.overlays.closePath();
-        this.overlays.fillPath();
-        this.overlays.strokePath();
-        return;
-      }
-      this.overlays.fillEllipse(point.x, point.y, width, Math.max(22, width * .46));
-      this.overlays.strokeEllipse(point.x, point.y, width, Math.max(22, width * .46));
+      this.overlays.fillStyle(color, .26);
+      this.overlays.lineStyle(2 / this.cameras.main.zoom, color, .95);
+      this.overlays.fillPoints(outline, true);
+      this.overlays.strokePoints(outline, true);
     }
 
     drawDecorations(snapshot, core) {
@@ -555,47 +525,41 @@
       const used = new Set();
       const drawOne = (placed, key, alpha = 1, tint = null) => {
         const item = core.getDecoration(placed.id);
-        const point = this.decorationPoint(placed);
-        if (!item || !point) return;
-        used.add(key);
-        if (!this.isWorldVisible(point.x, point.y, TILE_W * 2)) {
-          this.decorationObjects.get(key)?.setVisible(false);
-          return;
-        }
-        let object = this.decorationObjects.get(key);
+        if (!item) return;
+        const { parts, outline, flip, depth } = core.decorationGeometry(placed, item, worldPoint);
+        if (!this.isWorldVisible(parts[0].x, parts[0].y, TILE_W * 2)) return;
+        if (alpha < 1) this.drawDecorationFootprint(outline, snapshot.decorationPreviewValid);
         const file = placed.direction === "vertical" ? item.imageVertical || item.image : item.imageHorizontal || item.image;
-        const textureKey = `decoration-${file}`;
-        if (!object) {
-          object = this.textures.exists(textureKey)
-            ? this.add.image(0, 0, textureKey).setOrigin(.5, 1)
-            : this.add.text(0, 0, item.emoji || "🪵", { fontSize: "24px" }).setOrigin(.5, 1);
-          this.decorationObjects.set(key, object);
-        }
-        if (object.texture && this.textures.exists(textureKey)) object.setTexture(textureKey);
-        const image = this.textures.exists(textureKey) ? this.textures.get(textureKey).getSourceImage() : null;
-        const width = item.renderWidth || 52;
-        const height = image ? width / Math.max(.4, safeNumber(image.naturalWidth / image.naturalHeight, 1)) : width;
-        object.setPosition(point.x, point.y + safeNumber(item.contactOffsetY, 8));
-        object.setDisplaySize(width, height);
-        object.setAlpha(alpha);
-        if (tint != null) object.setTint?.(tint);
-        else object.clearTint?.();
-        object.setDepth(point.y + safeNumber(item.contactOffsetY, 8) + (item.layer === "ground" ? -100 : 100));
-        object.setVisible(true);
+        const texture = `decoration-${file}`;
+        const available = this.textures.exists(texture);
+        parts.forEach(({ x, y }, index) => {
+          const partKey = `${key}:${index}`;
+          used.add(partKey);
+          let object = this.decorationObjects.get(partKey);
+          if (!object) {
+            object = (available ? this.add.image(0, 0, texture)
+              : this.add.text(0, 0, item.emoji, { fontSize: "24px" })).setOrigin(.5, 1);
+            this.decorationObjects.set(partKey, object);
+          }
+          if (available) object.setTexture(texture);
+          else object.setText(item.emoji);
+          object.setScale(item.renderWidth / object.width).setFlipX(flip);
+          object.setPosition(x, y).setDepth(depth).setAlpha(alpha).setVisible(true);
+          if (tint != null) object.setTint?.(tint);
+          else object.clearTint?.();
+        });
       };
-      for (const [index, placed] of (state.decorations || []).entries()) {
-        drawOne(placed, `${placed.id}:${placed.row}:${placed.col}:${placed.direction || ""}:${index}`);
+      for (const placed of state.decorations || []) {
+        drawOne(placed, `${placed.id}:${placed.row}:${placed.col}:${placed.direction || ""}`);
       }
-      const previewSlot = snapshot.pendingDecorationSlot || snapshot.hoverDecorationSlot;
-      if (snapshot.selection?.kind === "decoration" && previewSlot) {
-        const preview = { ...previewSlot, id: snapshot.selection.id };
-        const valid = Boolean(snapshot.decorationPreviewValid);
-        this.drawDecorationFootprint(previewSlot, core.getDecoration(snapshot.selection.id), valid);
-        drawOne(preview, "__decoration-preview__", valid ? .62 : .34, valid ? 0xffffff : 0xff8f78);
+      const slot = snapshot.pendingDecorationSlot || snapshot.hoverDecorationSlot;
+      if (snapshot.selection?.kind === "decoration" && slot) {
+        const valid = snapshot.decorationPreviewValid;
+        const id = snapshot.selection.id;
+        drawOne({ ...slot, id }, `preview:${id}`, valid ? .68 : .42, valid ? null : 0xff8f78);
       }
       for (const [key, object] of this.decorationObjects) {
-        if (used.has(key)) continue;
-        object.setVisible(false);
+        if (!used.has(key)) object.setVisible(false);
       }
     }
 

@@ -1195,8 +1195,8 @@ function decorationPlacementStatus(slot, decorationId = selection?.id) {
   if (adjacent.length !== (slot.slotType === "corner" ? 4 : 2)) return { valid: false, reason: "裝飾不能超出農田邊界" };
   if (!adjacent.every((index) => state.ownedPlots.includes(plotIdForIndex(index)))) return { valid: false, reason: "裝飾兩側的土地都必須先購買" };
   if (adjacent.some((index) => getPlant(state.cells[index]?.plantId)?.type === "tree")) return { valid: false, reason: "這個位置會碰到樹木，請換一個格縫" };
-  if (state.decorations.some((placed) => placedDecorationSlotKey(placed) === decorationSlotKey(slot))) {
-    return { valid: false, reason: "這個位置已經有裝飾" };
+  if (state.decorations.some((placed) => HarvestCore.decorationSlotsConflict(placed, slot))) {
+    return { valid: false, reason: "這個位置或相連的端點已有裝飾" };
   }
   return { valid: true, reason: "" };
 }
@@ -1215,9 +1215,16 @@ function decorationSlotAtScreen(x, y) {
   const selectedDecoration = selection?.kind === "decoration" ? getDecoration(selection.id) : null;
   const addCandidate = (slot) => {
     if (selectedDecoration && slot.slotType !== selectedDecoration.slotType) return;
+    if (!selectedDecoration && !state.decorations.some(item => decorationSlotKey(item) === decorationSlotKey(slot))) return;
     const point = decorationSlotWorldPoint(slot);
     if (!point) return;
-    const distance = Math.hypot(world.x - point.x, world.y - point.y);
+    // Project onto the seam so a click near either post picks the correct fence.
+    const dx = world.x - point.x;
+    const dy = world.y - point.y;
+    const vx = TILE_W / 2;
+    const vy = (slot.direction === "vertical" ? -1 : 1) * TILE_H / 2;
+    const t = slot.slotType === "edge" ? clamp((dx * vx + dy * vy) / (vx*vx + vy*vy), -.46, .46) : 0;
+    const distance = Math.hypot(dx - t * vx, dy - t * vy);
     candidates.push({ slot, distance });
   };
   for (let row = rowBase - 1; row <= rowBase + 1; row += 1) {
@@ -1233,74 +1240,52 @@ function decorationSlotAtScreen(x, y) {
       }
     }
   }
-  const best = candidates.sort((a, b) => a.distance - b.distance)[0];
-  const snapRadius = (LOW_POWER_RENDER ? 38 : 28) / camera.scale;
-  return best && best.distance <= snapRadius ? best.slot : null;
+  const radius = selectedDecoration ? Math.min(30, (LOW_POWER_RENDER ? 26 : 18) / camera.scale) : 10;
+  const nearby = candidates.filter(candidate => candidate.distance <= radius).sort((a,b) => a.distance - b.distance);
+  const best = nearby[0];
+  if (!best) return null;
+  // At a junction, prefer a free seam only when the pointer is ambiguous.
+  return nearby.find(({ slot, distance }) => distance <= best.distance + 1 && isDecorationSlotAvailable(slot))?.slot || best.slot;
 }
 
-function drawDecorationItem(item, x, y, direction = "horizontal", alpha = 1) {
-  if (!item) return;
-  const file = direction === "vertical"
-    ? item.imageVertical || item.image
-    : item.imageHorizontal || item.image;
-  const image = file ? images.get(file) : null;
-  const contactY = y + (item.contactOffsetY || 8);
+function drawDecorationItem(item, slot, alpha = 1) {
+  const file = slot.direction === "vertical" ? item.imageVertical || item.image : item.imageHorizontal || item.image;
+  const image = images.get(file);
+  const { parts, flip } = HarvestCore.decorationGeometry(slot, item, worldPoint);
   ctx.save();
   ctx.globalAlpha = alpha;
-  if (image) {
-    const width = item.renderWidth || (item.slotType === "edge" ? 62 : 48);
-    const height = width * image.naturalHeight / Math.max(1, image.naturalWidth);
-    if (item.layer !== "ground") {
-      ctx.fillStyle = "rgba(33,28,20,.2)";
-      ctx.beginPath();
-      ctx.ellipse(x + 2, contactY - 1, Math.max(12, width * .32), Math.max(3, width * .09), 0, 0, Math.PI * 2);
-      ctx.fill();
+  for (const { x, y } of parts) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (flip) ctx.scale(-1, 1);
+    const width = item.renderWidth;
+    if (image) {
+      const height = width * image.naturalHeight / image.naturalWidth;
+      ctx.drawImage(image, -width / 2, -height, width, height);
+    } else {
+      ctx.textAlign = "center";
+      ctx.font = width + "px sans-serif";
+      ctx.fillText(item.emoji, 0, 0);
     }
-    if (!LOW_POWER_RENDER) {
-      ctx.shadowColor = "rgba(39,28,19,.2)";
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetY = 2;
-    }
-    ctx.drawImage(image, x - width / 2, contactY - height, width, height);
-  } else {
-    ctx.beginPath();
-    ctx.fillStyle = "rgba(35,29,22,.24)";
-    ctx.ellipse(x + 3, contactY, 13, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.font = "24px 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif";
-    ctx.fillText(item.emoji, x, contactY);
+    ctx.restore();
   }
   ctx.restore();
 }
 
 function drawDecorationSlotPreview(slot, item, valid) {
-  const point = decorationSlotWorldPoint(slot);
-  if (!point || !item) return;
-  const width = item.renderWidth || (item.slotType === "edge" ? 62 : 48);
+  if (!slot || !item) return;
+  drawDecorationItem(item, slot, valid ? .68 : .42);
+  const { outline } = HarvestCore.decorationGeometry(slot, item, worldPoint);
   ctx.save();
-  ctx.globalAlpha = .9;
-  ctx.fillStyle = valid ? "rgba(125,224,145,.22)" : "rgba(242,111,91,.22)";
-  ctx.strokeStyle = valid ? "#fff0a3" : "#ff9a7a";
-  ctx.lineWidth = 3 / camera.scale;
-  ctx.setLineDash([6 / camera.scale, 5 / camera.scale]);
-  if (item.slotType === "edge") {
-    const angle = slot.direction === "vertical" ? -Math.atan2(TILE_H, TILE_W) : Math.atan2(TILE_H, TILE_W);
-    ctx.translate(point.x, point.y);
-    ctx.rotate(angle);
-    const footprintHeight = Math.max(16, Math.min(26, width * .32));
-    ctx.fillRect(-width / 2, -footprintHeight / 2, width, footprintHeight);
-    ctx.strokeRect(-width / 2, -footprintHeight / 2, width, footprintHeight);
-  } else {
-    ctx.beginPath();
-    ctx.ellipse(point.x, point.y, width / 2, Math.max(11, width * .23), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
+  ctx.fillStyle = valid ? "rgba(125,224,145,.26)" : "rgba(242,111,91,.26)";
+  ctx.strokeStyle = valid ? "#9bea9f" : "#ff896f";
+  ctx.lineWidth = 2 / camera.scale;
+  ctx.beginPath();
+  for (const point of outline) ctx.lineTo(point.x, point.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
-  drawDecorationItem(item, point.x, point.y, slot.direction, valid ? .62 : .34);
 }
 
 function farmSurfaceElement() {
@@ -1485,7 +1470,7 @@ function pathPlotTop(geometry) {
 function drawPlotBase(plot, ownedPlots) {
   const geometry = plotGeometry(plot.id);
   const owned = ownedPlots.has(plot.id);
-  const areaSelection = isRangeSelection() || isFootprintPlantSelection();
+  const areaSelection = selection?.kind === "decoration" || selectionUsesCenter();
   const selectedTarget = selection && !areaSelection && pendingActionPlotId === plot.id;
   const selectable = selection && !areaSelection && !selectedTarget && isValidSelectionPlot(plot.id);
 
@@ -2379,7 +2364,7 @@ function drawPlacedGroundDecorations() {
     const item = getDecoration(decoration.id);
     const point = decorationSlotWorldPoint(decoration);
     if (item?.layer === "ground" && point && isWorldPointVisible(point.x, point.y, TILE_W * 2)) {
-      drawDecorationItem(item, point.x, point.y, decoration.direction, 1);
+      drawDecorationItem(item, decoration);
     }
   }
 }
@@ -2678,7 +2663,7 @@ function drawFarm(now = performance.now()) {
   for (const node of sceneNodes) {
     if (node.kind === "plant") drawPlant(node.cell, node.point.x, node.point.y, now);
     else if (node.kind === "farmer") drawFarmer(now);
-    else drawDecorationItem(node.item, node.point.x, node.point.y, node.decoration.direction, 1);
+    else drawDecorationItem(node.item, node.decoration);
   }
   for (const { cell, point, metrics } of plantOverlays) {
     const statusBarY = point.y + metrics.contactY - metrics.height - 10;
@@ -2715,7 +2700,7 @@ function drawFarm(now = performance.now()) {
 
   drawActionAnimations(now);
   drawLockedPlots(owned);
-  if (hoverIndex >= 0) {
+  if (selection?.kind !== "decoration" && hoverIndex >= 0) {
     const row = Math.floor(hoverIndex / BOARD_SIZE);
     const col = hoverIndex % BOARD_SIZE;
     const point = worldPoint(row, col);
@@ -2726,7 +2711,7 @@ function drawFarm(now = performance.now()) {
     ctx.lineWidth = 2 / camera.scale;
     ctx.stroke();
   }
-  if (elements.canvas === document.activeElement) {
+  if (selection?.kind !== "decoration" && elements.canvas === document.activeElement) {
     const row = Math.floor(keyboardIndex / BOARD_SIZE);
     const col = keyboardIndex % BOARD_SIZE;
     const point = worldPoint(row, col);
@@ -2781,9 +2766,10 @@ function selectionActionPreview(plotId) {
     if (!item || !slot) return null;
     return {
       icon: item.emoji,
+      image: slot.direction === "vertical" ? item.imageVertical || item.image : item.image,
       title: valid ? "在" + plot.name + "的格縫放置" + item.name + "？" : "這個裝飾槽位目前不可用",
       text: valid
-        ? item.name + "會吸附在種植格之間的" + (item.slotType === "edge" ? "田埂邊線" : "交叉點") + "，不會覆蓋作物。確認後消耗 1 件裝飾。"
+        ? "再點一次原位或按確認放置，消耗 1 件。點其他位置可改選。"
         : "請選擇兩側（或四側）都是已購土地、且沒有樹木占用的格縫。",
       button: valid ? "確認放置" : "槽位不可用",
       disabled: !valid
@@ -3373,7 +3359,7 @@ function useSelection(plotId) {
       placedAt: Date.now()
     });
     showToast(item.name + "已放置在種植格之間");
-    selection = null;
+    if (!inventoryCount("decoration_" + item.id)) selection = null;
   } else if (selection.kind === "seed") {
     const plantId = selection.id;
     const centerIndex = selectionUsesCenter() ? selectedAutomationCenterIndex(plotId) : indexesForPlot(plotId)[4];
@@ -3540,6 +3526,8 @@ function handleDecorationBoardClick(x, y) {
     return;
   }
   const slot = decorationSlotAtScreen(x, y);
+  hoverDecorationSlot = slot;
+  if (pendingDecorationSlot && decorationSlotKey(slot) !== decorationSlotKey(pendingDecorationSlot)) closeActionConfirm();
   if (!slot) {
     showToast("請點擊種植格之間的格縫或交叉點");
     return;
@@ -3554,6 +3542,10 @@ function handleDecorationBoardClick(x, y) {
   const placement = decorationPlacementStatus(slot, selection.id);
   if (!placement.valid) {
     showToast(placement.reason);
+    return;
+  }
+  if (decorationSlotKey(slot) === decorationSlotKey(pendingDecorationSlot)) {
+    useSelection(pendingActionPlotId);
     return;
   }
   stageDecorationSelection(slot);
@@ -3582,7 +3574,7 @@ function handleBoardClick(index) {
     const row = Math.floor(index / BOARD_SIZE);
     const col = index % BOARD_SIZE;
     const point = worldPoint(row, col);
-    handleDecorationBoardClick(point.x, point.y);
+    handleDecorationBoardClick(camera.x + point.x * camera.scale, camera.y + point.y * camera.scale);
     return;
   }
   const plotId = plotIdForIndex(index);
@@ -3734,13 +3726,27 @@ window.addEventListener("pointermove", updateMouseSurfacePosition, { passive: tr
 elements.canvas.addEventListener("pointerenter", updateMouseSurfacePosition);
 elements.canvas.addEventListener("pointerleave", hideMouseSurfacePosition);
 
+function tryRemoveDecoration(x, y) {
+  if (READ_ONLY || selection || !state.decorations.length) return false;
+  const world = worldPointFromScreen(x, y);
+  const row = world.y / TILE_H - world.x / TILE_W;
+  const col = world.y / TILE_H + world.x / TILE_W;
+  // Preserve harvesting anywhere inside a visible soil diamond.
+  if (Math.abs(row - Math.round(row)) <= CELL_SURFACE_H / TILE_H / 2 &&
+      Math.abs(col - Math.round(col)) <= CELL_SURFACE_W / TILE_W / 2) return false;
+  const slot = decorationSlotAtScreen(x, y);
+  if (!slot || !state.decorations.some(item => decorationSlotKey(item) === decorationSlotKey(slot))) return false;
+  removeDecorationAtSlot(slot);
+  return true;
+}
+
 function endPointer(event) {
   const point = activePointers.get(event.pointerId) || canvasPosition(event);
   const wasTap = event.type !== "pointercancel" && singleGesture?.id === event.pointerId && !singleGesture.moved;
   activePointers.delete(event.pointerId);
   if (wasTap) {
     if (selection?.kind === "decoration") handleDecorationBoardClick(point.x, point.y);
-    else {
+    else if (!tryRemoveDecoration(point.x, point.y)) {
       const index = actionIndexAtScreen(point.x, point.y);
       if (index >= 0) handleBoardClick(index);
     }
@@ -3761,6 +3767,7 @@ elements.canvas.addEventListener("wheel", (event) => {
   cameraFocusAnimation = null;
   const point = canvasPosition(event);
   setZoom(camera.scale * Math.exp(-event.deltaY * 0.0015), point.x, point.y);
+  if (selection?.kind === "decoration") hoverDecorationSlot = decorationSlotAtScreen(point.x, point.y);
   closeLandPopover();
 }, { passive: false });
 

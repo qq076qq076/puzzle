@@ -96,6 +96,49 @@ test("裝飾靜態設定由核心載入且使用田埂槽位", () => {
   assert.ok(DECORATIONS.every((item) => item.layer === "ground" || item.layer === "object"));
 });
 
+const project = (row, col) => ({ x: (col-row)*48, y: (col+row)*24 });
+const { decorationGeometry, decorationSlotsConflict } = globalThis.HarvestCore;
+
+test("十件裝飾的高亮中心與接地偏移在兩個方向都對齊", () => {
+  for (const item of DECORATIONS) {
+    const edge = item.slotType === "edge";
+    for (const direction of edge ? ["horizontal", "vertical"] : [null]) {
+      const slot = { row: 10, col: 10, slotType: item.slotType, direction };
+      const { outline, parts, flip } = decorationGeometry(slot, item, project);
+      const center = project(direction === "vertical" ? 10 : 10.5, direction === "horizontal" ? 10 : 10.5);
+      const mean = (points, axis) => points.reduce((sum,p) => sum + p[axis], 0) / points.length;
+      assert.ok(Math.abs(mean(outline, "x") - center.x) < 1e-6);
+      assert.ok(Math.abs(mean(outline, "y") - center.y) < 1e-6);
+      assert.equal(flip, item.id === "wood_gate" && direction === "vertical");
+      assert.equal(parts.length, item.id === "water_channel" ? 5 : 1);
+      assert.equal(mean(parts, "x"), center.x + (flip ? -item.offsetX : item.offsetX));
+      assert.equal(mean(parts, "y"), center.y + item.contactOffsetY);
+    }
+  }
+});
+
+test("籬笆可轉角與延伸，兩端不能再放交叉點物品", () => {
+  const edge = { slotType: "edge", direction: "horizontal", row: 9, col: 10 };
+  const turn = { ...edge, direction: "vertical" };
+  const corner = { slotType: "corner", row: 9, col: 10 };
+  assert.equal(decorationSlotsConflict(edge, turn), false);
+  assert.equal(decorationSlotsConflict(edge, { ...edge, col: 11 }), false);
+  assert.equal(decorationSlotsConflict(edge, edge), true);
+  assert.equal(decorationSlotsConflict(edge, corner), true);
+  assert.equal(decorationSlotsConflict({ ...corner, col: 9 }, edge), true);
+  assert.equal(decorationSlotsConflict(turn, { ...corner, row: 8 }), true);
+  assert.equal(decorationSlotsConflict(corner, { ...turn, row: 11 }), false);
+});
+
+test("舊農場門保留交叉點，新門支援兩種邊線", () => {
+  const state = createInitialState(0);
+  assert.equal(getDecoration("wood_gate").slotType, "edge");
+  for (const direction of [null, "horizontal", "vertical"]) {
+    state.decorations = [{ id: "wood_gate", row: 10, col: 10, slotType: direction ? "edge" : "corner", direction }];
+    assert.ok(validateState(normalizeStateData(state)));
+  }
+});
+
 test("舊存檔會建立獨立的裝飾陣列", () => {
   const state = createInitialState(0);
   delete state.decorations;
