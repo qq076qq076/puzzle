@@ -1,3 +1,4 @@
+import {createCannon} from './cannon.mjs'
 import {prepareModels} from './models.js'
 import {mobile,mobileBatches} from './mobile.js'
 import {graphics} from './graphics.js'
@@ -6,7 +7,7 @@ import {windTrails} from './wind.js'
 import * as T from './three.mjs'
 import {createLasers} from './lasers.mjs'
 import {town} from './town.js'
-import {expression, suspendTracking} from './app.js'
+import {expression, suspendTracking, takeShot} from './app.js?v=8'
 
 const $=s=>document.querySelector(s)
 const world=$('#world'), fx=$('#fx'), ctx=fx.getContext('2d'), menu=$('dialog')
@@ -74,7 +75,8 @@ const aim=new T.Vector2()
 const homePitch=-9*deg
 let yaw=0,pitch=homePitch,lastPose,gyro=false,gyroTimer
 const keys=new Set()
-let drag,held=false,fire=false
+let manualShot=false
+let drag,held=false,mouthHeld=false,tap=false
 function rotate(dx,dy){
   yaw+=dx
   pitch=T.MathUtils.clamp(pitch+dy,-limit,limit)
@@ -130,8 +132,11 @@ window.addEventListener('deviceorientation',e=>{
 
 function release(){
   keys.clear()
+  manualShot=false
+  takeShot()
   drag=null
-  held=fire=windHeld=false
+  held=mouthHeld=tap=windHeld=false
+  pulseStart=null
   city.clearWind()
   lastPose=null
 }
@@ -155,13 +160,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
 window.addEventListener('orientationchange',pause)
 window.addEventListener('keydown',e=>{
   if(!playing || menu.open || e.altKey || e.ctrlKey || e.metaKey)return
-  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyF','KeyR','Escape'].includes(e.code))return
+  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyF','KeyG','KeyR','Escape'].includes(e.code))return
   e.preventDefault()
   if(e.repeat)return
   keys.add(e.code)
   if(e.code==='Escape')pause()
   if(e.code==='KeyR')center()
-  if(e.code==='KeyF')fire=true
+  if(e.code==='KeyF')tap=true
+  if(e.code==='KeyG')manualShot=true
 })
 window.addEventListener('keyup',e=>keys.delete(e.code))
 $('#eyes').onpointerdown=e=>{
@@ -174,28 +180,41 @@ $('#wind').onpointerdown=e=>{
   windHeld=true
 }
 $('#wind').onlostpointercapture=()=>windHeld=false
-$('#mouth').onclick=()=>fire=true
+$('#cannon').onclick=()=>manualShot=true
+$('#mouth').onpointerdown=e=>{
+  e.currentTarget.setPointerCapture(e.pointerId)
+  mouthHeld=tap=true
+}
+$('#mouth').onlostpointercapture=()=>mouthHeld=false
+$('#mouth').onclick=e=>{if(e.detail===0)tap=true}
 
-let time=0,last=performance.now(),hits=0,focus,damage=0,ready=0,flash=0,prevBlast=false
+let time=0,last=performance.now(),hits=0,focus,damage=0,pulseStart=null
 function demolish(obj,impact,blast=false){
   city.destroy(obj,impact,blast)
   renderer.shadowMap.needsUpdate=true
   dirty=true
   $('#hits').textContent=++hits
 }
+function explode(point){
+  for(const obj of city.objects){
+    if(!obj.broken && obj.box.distanceToPoint(point)<=8)demolish(obj,point,true)
+  }
+}
+const cannon=createCannon(scene,explode)
 $('#rebuild').onclick=()=>{
+  cannon.reset()
   city.reset()
   dirty=true
   renderer.shadowMap.needsUpdate=true
-  $('#hits').textContent=hits=ready=flash=damage=0
+  $('#hits').textContent=hits=damage=0
+  pulseStart=null
   focus=null
   center()
   menu.close()
 }
 
-const flashPoint=new T.Vector3()
+const pulsePeriod=.25
 const farPoint=new T.Vector3()
-let blastHit=false
 let hadProgress=false
 function effects(beam){
   if(!beam && !hadProgress)return
@@ -217,7 +236,7 @@ let lastAimX, lastAimY, previousHit
 function update(now){
   const dt=T.MathUtils.clamp((now-last)/1000,0,.25)
   last=now
-  if(!playing || menu.open){prevBlast=expression.blast;return}
+  if(!playing || menu.open)return
   if(!reduced && time>1){
     slowFrames=dt>(mobile ? .04 : .095)?slowFrames+1:Math.max(0,slowFrames-1)
     if(slowFrames>4){
@@ -258,27 +277,28 @@ function update(now){
   }
   const {target,point}=previousHit
   $('#aim').classList.toggle('lock',!!target)
-  if((fire || (expression.blast && !prevBlast)) && time>=ready){
-    ready=time+2
-    flash=time+.25
-    blastHit=!!point
-    if(point){
-      flashPoint.copy(point)
-      for(const obj of city.objects){
-        if(!obj.broken && obj.box.distanceToPoint(point)<=8)demolish(obj,point,true)
-      }
-    }else ray.ray.at(100,flashPoint)
+  if(takeShot() || manualShot){
+    cannon.launch(camera,point,ray.ray.direction,time)
+    manualShot=false
   }
-  prevBlast=expression.blast
-  fire=false
-  const beam=(held || keys.has('Space') || expression.beam) && time>=flash
+  if(cannon.update(camera,time))dirty=true
+  $('#cannon').classList.toggle('on',expression.seven?.phase==='ready')
+  // Retarget the beam every frame. Only area damage is rate limited.
+  const blast=!!(expression.blast || mouthHeld || keys.has('KeyF') || tap)
+  tap=false
+  if(!blast)pulseStart=null
+  else if(pulseStart==null || time-pulseStart>=pulsePeriod){
+    pulseStart=time
+    if(point)explode(point)
+  }
+  const beam=!blast && (held || keys.has('Space') || expression.beam)
   if(!beam || target!==focus)damage=0
   focus=target
   if(beam && target){
     damage+=dt
     if(damage>=target.duration)demolish(target,point)
   }
-  const windy=!!(windHeld || keys.has('KeyW') || expression.wind) && time>=flash
+  const windy=!!(windHeld || keys.has('KeyW') || expression.wind) && !blast
   const range=Math.min(45,point?camera.position.distanceTo(point):45)
   if(windy){
     hits+=city.blow(ray.ray,range,dt)
@@ -287,13 +307,11 @@ function update(now){
   blowing=windy
   if(trails(camera,ray.ray,time,range,windy))dirty=true
   $('#wind').classList.toggle('on',windy)
-  if(time<ready) $('#mouth output').textContent=(ready-time).toFixed(1)+'s'
-  if($('#mouth').disabled!==(time<ready))$('#mouth').disabled=time<ready
   $('#eyes').classList.toggle('on',!!beam)
-  $('#mouth').classList.toggle('on',time<flash)
-  const blast=time<flash
-  const end=blast ? flashPoint : point ?? ray.ray.at(100,farPoint)
-  if(lasers(camera,end,time,beam,blast,blast ? blastHit : !!point,1-(flash-time)/.25))dirty=true
+  $('#mouth').classList.toggle('on',blast)
+  const end=point ?? ray.ray.at(100,farPoint)
+  const age=blast?(time-pulseStart)/pulsePeriod:0
+  if(lasers(camera,end,time,beam,blast,!!point,age))dirty=true
   effects(beam)
   // Face tracking and overlays keep running when the 3D view is stationary.
   if(dirty){
@@ -303,6 +321,7 @@ function update(now){
 }
 export function setPlaying(value){
   playing=value
+  if(!value)cannon.reset()
   release()
   if(!value && menu.open)menu.close()
   last=performance.now()

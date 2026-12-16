@@ -1,8 +1,16 @@
-import {Expressions} from './expressions.mjs'
-import {createTracker} from './tracker.mjs'
+import {SevenMotion} from './seven.mjs'
+import {Expressions,templeZones} from './expressions.mjs?v=8'
+import {createTracker} from './tracker.mjs?v=8'
 import {mobile} from './device.js'
 
 export let expression = {}
+const seven=new SevenMotion()
+let shotPending=false,firedUntil=0
+export function takeShot(){
+  const shot=shotPending
+  shotPending=false
+  return shot
+}
 let onCamera=()=>{}
 export function observeCamera(handler){onCamera=handler}
 const $ = selector => document.querySelector(selector)
@@ -28,6 +36,10 @@ function meter(id,value=0,status='') {
 function clear(message) {
   expression = {}
   input?.lost()
+  seven.reset()
+  shotPending=false
+  firedUntil=0
+  meter('#cannon')
   ctx.clearRect(0,0,canvas.width,canvas.height)
   meter('#eyes')
   meter('#mouth')
@@ -52,7 +64,7 @@ export function stop(message='鏡頭已關閉。再次開啟即可重新校正�
   clear(message)
 }
 
-function draw(points,state) {
+function draw(points,state,gesture) {
   const w = video.videoWidth, h = video.videoHeight
   if (canvas.width!==w || canvas.height!==h) {
     canvas.width=w
@@ -67,6 +79,33 @@ function draw(points,state) {
     ctx.beginPath()
     ctx.arc(x,y,.003,0,2*Math.PI)
     ctx.fill()
+  }
+  if(!state.remaining){
+    ctx.save()
+    ctx.setTransform(1,0,0,1,0,0)
+    for(const z of templeZones(points,w,h)){
+      const active=z.side===state.eyeSide && state.beam
+      ctx.strokeStyle=active?'#ff304e':'#83ffdebb'
+      ctx.lineWidth=Math.max(2,w*.004)
+      ctx.beginPath()
+      ctx.ellipse(z.x*w,z.y*h,z.span*.32*state.radius,z.span*.285*state.radius,Math.atan2(z.v,z.u),0,Math.PI*2)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  if(gesture && !state.remaining){
+    ctx.beginPath()
+    ctx.arc(gesture.x,gesture.y,.012,0,2*Math.PI)
+    ctx.fillStyle=state.beam?'#ff304e':'#ffda52'
+    ctx.fill()
+  }
+  if(state.seven?.tip){
+    const {x,y}=state.seven.tip
+    ctx.beginPath()
+    ctx.arc(x,y,.021,0,Math.PI*2)
+    ctx.strokeStyle='#ff9b29'
+    ctx.lineWidth=.006
+    ctx.stroke()
   }
   function ray(x,y,end,color,size) {
     ctx.shadowColor=color
@@ -108,9 +147,19 @@ function applySample(result,now) {
     clear(result.count ? '畫面中請只留一個人。' : '請將整張臉移到畫面中央，並保持光線充足。')
     return
   }
-  const state = input.update(result.values,now,$('input').valueAsNumber,result.pose)
-  expression = state
-  draw(result.points,state)
+  const hands=result.poses || []
+  const motion=input.base ? seven.update(hands,now) : {phase:'idle'}
+  // A hand performing the seven gesture cannot also trigger an eye beam.
+  const gesture=hands.filter(h=>!h.up && !h.forward && h!==seven.track && h.temple)
+    .sort((a,b)=>a.temple.distance-b.temple.distance)[0]?.temple
+  const state=input.update(result.values,now,$('input').valueAsNumber,result.pose,gesture)
+  if(motion.shot){
+    shotPending=true
+    firedUntil=now+320
+  }
+  state.seven=motion
+  expression=state
+  draw(result.points,state,gesture)
   $('#badge').textContent = state.remaining ? '校正中' : '追蹤中'
   if (state.remaining) {
     hint.textContent = '請正視前方、放鬆並閉嘴，保持 '+Math.ceil(state.remaining/1000)+' 秒'
@@ -119,10 +168,13 @@ function applySample(result,now) {
   }
   onCamera({phase:'ready'})
   meter('#eyes',state.eyes,state.beam?'發射中':'')
-  meter('#mouth',state.mouth,state.blast?'發射！':state.cooldown?(state.cooldown/1000).toFixed(1)+'s':'')
+  meter('#mouth',state.mouth,state.blast?'發射中':'')
   meter('#wind',state.puff,state.wind?'吹風中':'')
-  const message = state.wind ? '持續嘟嘴，轉頭把街景和瓦礫吹走！' : state.blast ? '嘴部雷射炮！' : state.beam ? '雙眼雷射發射中！' :
-    !state.armed ? '請先閉嘴，再張嘴發射。' : '轉頭瞄準，睜眼發射、張嘴放炮、嘟嘴吹風。'
+  const ready=motion.phase==='ready',raising=motion.phase==='raising'
+  const fired=now<firedUntil
+  meter('#cannon',fired||ready?1:raising?.5:0,fired?'發射！':ready?'向前指':raising?'保持':'比七')
+  const message = ready?'保持「七」，食指轉向鏡頭發射火砲！':fired?'火砲發射！再比一次「七」可重新發射。':state.wind ? '持續嘟嘴，轉頭把街景和瓦礫吹走！' : state.blast ? '轉頭掃射，閉嘴停火。' : state.beam ? '雙眼雷射發射中！' :
+    '手指放進眼角光圈、張嘴掃射、嘟嘴吹風。'
   if (hint.textContent!==message) hint.textContent=message
 }
 
@@ -148,7 +200,7 @@ export async function startCamera(){
     stream.getVideoTracks()[0].onended=()=>{if(token===session) stop('鏡頭連線中斷，請重新開啟。')}
     video.srcObject=stream
     $('#screen').classList.add('live')
-    hint.textContent='正在載入臉部辨識模型…'
+    hint.textContent='正在載入臉部與手勢辨識模型…'
     onCamera({phase:'model',message:hint.textContent})
     await video.play()
     if (token!==session) return

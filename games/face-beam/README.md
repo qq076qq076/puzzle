@@ -8,18 +8,20 @@
 
 1. **表情實驗室**（lab.html）。開啟鏡頭，面向鏡頭放鬆兩秒。青色點標示眉眼、鼻和嘴的位置。強度百分比表示距離觸發門檻的進度。若太難觸發，將靈敏度向右調。若校正時做了表情，放鬆後按「重新校正」。
 2. **自由環視**（index.html）。固定在小鎮中央，方向鍵或拖曳環視，R 置中。手機點「體感」後以目前握姿為基準。讓手機朝向自己，跟著上身轉動，或用拖曳補足角度。
-3. **小鎮大破壞**。開鏡頭後以頭部轉向和俯仰移動準星，睜大雙眼或皺眉加瞇眼／皺鼻持續照射，也能張嘴炸毀周圍街景。嘟嘴 160 毫秒可持續吹風，放鬆就停。手動可按住空白鍵發射雷射、按 F 放炮、按住 W 吹風，或使用螢幕按鈕。
-4. **整合操作**。Esc 暫停，可調整靈敏度或重建城鎮。遊戲內沒有關閉鏡頭按鈕。切換分頁時會釋放鏡頭並返回首頁，再次開始需重新校正。
+3. **小鎮大破壞**。開鏡頭後以頭部轉向和俯仰移動準星，手指靠近任一側太陽穴 150 毫秒即可持續照射，移開 130 毫秒後停止。張嘴 200 毫秒後光炮跟隨頭部掃射，閉嘴 100 毫秒後停火。嘟嘴 160 毫秒可持續吹風，放鬆就停。手動可按住空白鍵發射雷射、按住 F 放炮、按住 W 吹風，或使用螢幕按鈕。
+4. **火砲**。在鏡頭內伸出拇指和食指比「七」，食指朝上保持 0.12 秒。看到「向前指」後，用同一隻手轉向鏡頭發射一次，持續前指不會連發。用頭部控制準星。手動可按 G 或點一下火砲按鈕。
+5. **整合操作**。Esc 暫停，可調整靈敏度或重建城鎮。遊戲內沒有關閉鏡頭按鈕。切換分頁時會釋放鏡頭並返回首頁，再次開始需重新校正。
 
 ## 驗證
 
-執行 `node --test *.test.mjs` 驗證表情時序、射線命中及重建。在瀏覽器確認首頁不會請求鏡頭，拒絕授權可重試，遮住鏡頭無法進場。完成校正後從初始視角按 F，確認車站與周邊一起倒塌。重建後用空白鍵持續照射，確認一次只破壞一個目標。轉頭瞄準左右店屋，分別試睜大雙眼、皺眉瞇眼、張嘴。遮鏡後持續雷射應停止。
+執行 `node --test *.test.mjs` 驗證表情時序、射線命中及重建。在瀏覽器確認首頁不會請求鏡頭，拒絕授權可重試，遮住鏡頭無法進場。完成校正後從初始視角按 F，確認車站與周邊一起倒塌。重建後用空白鍵持續照射，確認一次只破壞一個目標。轉頭瞄準左右店屋，分別試手指靠近左右眼角、移開手、張嘴。單獨睜眼或皺眉不應發射。遮鏡後持續雷射應停止。
 
 ## 本機依賴
 
 - Three.js 0.183.2 與同版的 GLTFLoader、HDRLoader、KTX2Loader、GTAONode、FXAANode，見 LICENSE-three.txt。three.mjs 提供共用入口。
 - Meshoptimizer 1.1.1 解碼壓縮模型，見 vendor/LICENSE-meshoptimizer.md。
 - vision_bundle.mjs、wasm/ 來自 @mediapipe/tasks-vision 0.10.22-rc.20250304，見 LICENSE-mediapipe.txt。
+- [MediaPipe Hand Landmarker float16 v1](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) 在裝置端偵測雙手，依眼角間距與傾斜角度判定指尖是否靠近太陽穴。
 - [MediaPipe Face Landmarker float16 v1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) 隨頁面提供，無需遠端推論。
 - @dimforge/rapier3d-compat 0.19.3 使用內嵌 WASM。Rapier 與 Basis Universal 轉碼器採 Apache 2.0，授權全文見 LICENSE-mediapipe.txt。
 

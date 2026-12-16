@@ -56,3 +56,7 @@ footer{width:min(98%,720px)}
 #wind{background:#d0fff0;--tone:#04bd91}
 #wind.on{background:#73f4cb}
 @media(max-width:520px){#actions{gap:4px}#actions button{font-size:12px}#actions output{font-size:10px;display:block;min-height:13px}#hint{max-width:95%}#screen{width:94px}}
+#actions button{width:24%}
+#cannon{background:#ffe7bf;--tone:#fa7b15}
+#cannon.on{background:#ffad49}
+@media(max-width:380px){#actions small{font-size:9px}}

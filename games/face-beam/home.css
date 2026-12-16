@@ -62,3 +62,6 @@ body[data-stage="setup"] #reset{display:none}
 body[data-stage="play"] :is(#gate,#setup,#preview){display:contents}
 body[data-stage="play"] #setup>:not(#preview){display:none}
 body[data-stage="play"] #reset{display:block}
+.powers{gap:clamp(8px,2vw,28px)}
+.powers>div{white-space:nowrap}
+@media(max-width:420px){.powers{font-size:12px;gap:3vw}.powers svg{width:38px}}

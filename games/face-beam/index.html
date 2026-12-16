@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>顏面發光！｜小鎮大破壞</title>
-<link rel="stylesheet" href="game.css">
-<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="game.css?v=8">
+<link rel="stylesheet" href="home.css?v=8">
 <body data-stage="home">
 <section id="gate" aria-labelledby="title">
   <div id="cover">
@@ -14,9 +14,10 @@
       <h1 id="title">顏面發光<span>!</span></h1>
       <div class="subtitle">小鎮大破壞</div>
       <div class="powers">
-        <div><svg viewBox="0 0 64 46"><path d="M3 8L28 18Q9 35 3 8M61 8L36 18Q55 35 61 8" fill="white"/><path d="M15 21L6 40M49 21L40 40" stroke="#f54343" stroke-width="6"/></svg>睜眼發射</div>
+        <div><svg viewBox="0 0 64 46"><path d="M3 8L28 18Q9 35 3 8M61 8L36 18Q55 35 61 8" fill="white"/><path d="M15 21L6 40M49 21L40 40" stroke="#f54343" stroke-width="6"/></svg>手靠眼角</div>
         <div><svg viewBox="0 0 64 46"><path d="M7 16H36a6 6 0 1 0-6-6M3 24H51a6 6 0 1 0-6-6M11 32H36a6 6 0 1 1-6 6" fill="none"/></svg>嘟嘴吹風</div>
-        <div><svg viewBox="0 0 64 46"><ellipse cx="24" cy="22" rx="17" ry="19" fill="#192138"/><path d="M11 12Q24 19 37 12Q24 -3 11 12" fill="white"/><path d="M18 28Q23 19 29 23L61 32L55 44Z" fill="#6ceaff"/></svg>張嘴放炮</div>
+        <div><svg viewBox="0 0 64 46"><ellipse cx="24" cy="22" rx="17" ry="19" fill="#192138"/><path d="M11 12Q24 19 37 12Q24 -3 11 12" fill="white"/><path d="M18 28Q23 19 29 23L61 32L55 44Z" fill="#6ceaff"/></svg>張嘴掃射</div>
+        <div><svg viewBox="0 0 64 46"><path d="M5 38L20 9L23 22L41 6L37 18A14 14 0 1 1 36 40Z" fill="#ff8428"/><circle cx="43" cy="29" r="7" fill="#ffef89"/></svg>比七前指</div>
       </div>
       <button id="start">開始遊戲</button>
       <p id="notice" role="status">按下開始後，請允許使用鏡頭並正視前方 2 秒。</p>
@@ -46,20 +47,57 @@
 <footer>
 <div id="hint" role="status">轉頭瞄準城鎮，方向鍵或拖曳環視</div>
 <div id="actions">
-<button id="eyes">雙眼雷射 <output></output><small>睜眼 · 空白鍵</small><meter min="0" max="1" value="0"></meter></button>
+<button id="eyes">雙眼雷射 <output></output><small>手靠眼角 · 空白鍵</small><meter min="0" max="1" value="0"></meter></button>
 <button id="wind">吹風 <output></output><small>嘟嘴 · 按住 W</small><meter min="0" max="1" value="0"></meter></button>
-<button id="mouth">光炮 <output></output><small>張大嘴巴 · F</small><meter min="0" max="1" value="0"></meter></button>
+<button id="mouth">光炮 <output></output><small>張嘴 · 按住 F</small><meter min="0" max="1" value="0"></meter></button>
+<button id="cannon">火砲 <output>比七</output><small>上→前 · G</small><meter min="0" max="1" value="0"></meter></button>
 </div>
 <small>鏡頭僅供本機辨識，不錄影、不上傳</small>
 </footer>
 <dialog>
 <h2>小鎮大破壞</h2>
 <p>用方向鍵或拖曳環視小鎮，按 R 置中。手機可啟用體感，讓螢幕保持朝向自己。</p>
-<p>鏡頭校正後，左右轉頭或抬頭低頭瞄準。睜大雙眼，或皺眉搭配瞇眼、皺鼻，即可持續發射，張嘴發射範圍光炮，閉嘴後等 2 秒再發。嘟嘴或按住 W 持續吹風，可吹倒街邊物件並推動瓦礫。也可直接按住空白鍵發射雷射或按 F 放光炮。</p>
-<label>表情靈敏度<input type="range" min="0" max="100" value="50"></label>
+<p>鏡頭校正後，左右轉頭或抬頭低頭瞄準。把手指放在任一側眼角外的太陽穴旁，保持 0.15 秒即可持續發射雙眼雷射，移開手就會停止。張嘴 0.2 秒啟動光炮，保持張嘴並轉頭掃射，閉嘴停火。火砲請伸出拇指和食指比「七」，其餘三指收起。食指先朝上，看到「向前指」再轉向鏡頭，一次發一炮。也可按 G 或點火砲。嘟嘴或按住 W 持續吹風，可吹倒街邊物件並推動瓦礫。也可直接按住空白鍵發射雷射或按住 F 放光炮。</p>
+<label>觸發靈敏度<input type="range" min="0" max="100" value="50"></label>
 
 <button id="resume">繼續遊戲</button> <button id="rebuild">重建城鎮</button>
 </dialog>
 </main>
-<script type="module" src="entry.js"></script>
+<script>
+  // Bind synchronously, before any module request can delay the first tap.
+  (()=>{
+    const button=document.getElementById('start')
+    const notice=document.getElementById('notice')
+    let requested=false
+    let failed=false
+    function retry(){
+      failed=true
+      button.disabled=false
+      button.textContent='重新載入'
+      notice.classList.add('error')
+      notice.textContent=location.protocol==='file:'?'請從 HTTPS 或本機伺服器開啟遊戲。':'遊戲程式載入失敗，請檢查網路後重新載入。'
+      button.onclick=()=>location.reload()
+    }
+    button.onclick=()=>{
+      requested=true
+      button.disabled=true
+      button.textContent='正在啟動…'
+    }
+    const timeout=setTimeout(retry,30000)
+    import('./entry.js?v=8').then(({begin})=>{
+      clearTimeout(timeout)
+      if(failed)return
+      button.disabled=false
+      button.onclick=begin
+      if(requested){
+        button.textContent='開始遊戲'
+        if(!document.hidden)begin()
+      }
+    }).catch(error=>{
+      clearTimeout(timeout)
+      console.error(error)
+      retry()
+    })
+  })()
+</script>
 </body></html>

@@ -1,4 +1,4 @@
-import {observeCamera,startCamera,stop} from './app.js'
+import {observeCamera,startCamera,stop} from './app.js?v=8'
 
 const $=s=>document.querySelector(s)
 const start=$('#start'), notice=$('#notice'), setup=$('#setup')
@@ -51,7 +51,7 @@ observeCamera(({phase,message,remaining})=>{
   enterWhenReady()
 })
 
-start.onclick=()=>{
+export function begin(){
   if(loadFailed)return location.reload()
   if(stage()!=='home')return
   prepare()
@@ -62,7 +62,7 @@ $('#reset').addEventListener('click',prepare,true)
 
 async function preload(){
   try{
-    game=await import('./game.js')
+    game=await import('./game.js?v=8')
     await game.readyToPlay
     townReady=true
     $('#loading').hidden=true
