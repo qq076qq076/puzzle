@@ -1,41 +1,52 @@
+import {prepareModels} from './models.js'
 import {mobile,mobileBatches} from './mobile.js'
-import {lighting} from './surfaces.js'
+import {graphics} from './graphics.js'
+import {loadTownAssets,prepareTextures} from './surfaces.js'
 import {windTrails} from './wind.js'
 import * as T from './three.mjs'
 import {createLasers} from './lasers.mjs'
 import {town} from './town.js'
-import {expression, cameraActive, suspendTracking} from './app.js'
+import {expression, suspendTracking} from './app.js'
 
 const $=s=>document.querySelector(s)
 const world=$('#world'), fx=$('#fx'), ctx=fx.getContext('2d'), menu=$('dialog')
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(64,1,.1,300)
 camera.position.y=12
-let renderer
-try {
-  renderer=new T.WebGLRenderer({antialias:!mobile})
-} catch(error) {
-  $('#hint').textContent='無法啟動 3D 畫面，請啟用 WebGL 或更換瀏覽器。'
-  throw error
+let backend=await graphics(new URLSearchParams(location.search).get('renderer')==='webgl')
+let {renderer}=backend
+let draw
+function mount(){
+  renderer.shadowMap.enabled=!mobile
+  renderer.shadowMap.type=T.PCFShadowMap
+  renderer.shadowMap.autoUpdate=false
+  renderer.shadowMap.needsUpdate=true
+  world.replaceChildren(renderer.domElement)
+  world.dataset.renderer=renderer.isWebGPURenderer?'webgpu':'webgl'
+  renderer.domElement.addEventListener('webglcontextrestored',()=>{dirty=true})
 }
-renderer.shadowMap.enabled=!mobile
-renderer.shadowMap.type=T.PCFSoftShadowMap
-renderer.shadowMap.autoUpdate=false
-renderer.shadowMap.needsUpdate=true
-world.append(renderer.domElement)
-renderer.domElement.addEventListener('webglcontextrestored',()=>{dirty=true})
+mount()
+await Promise.all([prepareTextures(renderer),prepareModels().catch(error=>console.warn('Procedural model fallback',error))])
 const city=town(scene)
-const prepareView=mobile ? mobileBatches(scene,city.objects) : null
+const prepareView=mobileBatches(scene,city.objects)
 const sun=scene.children.find(obj=>obj.isDirectionalLight)
+sun.shadow.autoUpdate=false
+function renderTown(){
+  // Off-screen objects can still cast shadows into the view.
+  const shadows=renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate
+  sun.shadow.needsUpdate=shadows
+  prepareView(camera,shadows)
+  draw()
+  if(renderer.isWebGPURenderer)renderer.shadowMap.needsUpdate=false
+  // Three's WebGL shadow pass caches the following frame's upload key.
+  else if(shadows)renderer.info.render.frame++
+}
 let lastShadow=-1
 let wasMoving=false, slowFrames=0, reduced=false
 const lasers=createLasers(scene)
 let dirty=true
-lighting(scene,()=>{
-  dirty=true
-  renderer.shadowMap.needsUpdate=true
-})
+let playing=false
 const trails=windTrails(scene)
-let manualActive=true,blowing=false,windHeld=false
+let blowing=false,windHeld=false
 function resize(){
   dirty=true
   const {clientWidth:w,clientHeight:h}=world
@@ -103,7 +114,7 @@ $('#gyro').onclick=async()=>{
   }catch{disableMotion('無法啟用體感，請拖曳畫面轉向。')}
 }
 window.addEventListener('deviceorientation',e=>{
-  if(!gyro || menu.open || [e.alpha,e.beta,e.gamma].some(v=>v==null))return
+  if(!playing || !gyro || menu.open || [e.alpha,e.beta,e.gamma].some(v=>v==null))return
   clearTimeout(gyroTimer)
   $('#gyro').classList.add('on')
   $('#gyro').textContent='體感中'
@@ -125,6 +136,7 @@ function release(){
   lastPose=null
 }
 function pause(){
+  if(!playing)return
   release()
   if(!menu.open){
     suspendTracking(true)
@@ -142,7 +154,7 @@ window.addEventListener('blur',release)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
 window.addEventListener('orientationchange',pause)
 window.addEventListener('keydown',e=>{
-  if(menu.open || e.altKey || e.ctrlKey || e.metaKey)return
+  if(!playing || menu.open || e.altKey || e.ctrlKey || e.metaKey)return
   if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyF','KeyR','Escape'].includes(e.code))return
   e.preventDefault()
   if(e.repeat)return
@@ -205,7 +217,7 @@ let lastAimX, lastAimY, previousHit
 function update(now){
   const dt=T.MathUtils.clamp((now-last)/1000,0,.25)
   last=now
-  if(menu.open){prevBlast=expression.blast;return}
+  if(!playing || menu.open){prevBlast=expression.blast;return}
   if(!reduced && time>1){
     slowFrames=dt>(mobile ? .04 : .095)?slowFrames+1:Math.max(0,slowFrames-1)
     if(slowFrames>4){
@@ -275,15 +287,6 @@ function update(now){
   blowing=windy
   if(trails(camera,ray.ray,time,range,windy))dirty=true
   $('#wind').classList.toggle('on',windy)
-  if(!cameraActive() && (windy || beam || time<ready || manualActive)){
-    manualActive=!!(windy || beam || time<ready)
-    $('#wind output').textContent=windy?'ON':''
-    $('#wind meter').value=windy?1:0
-    $('#eyes output').textContent=beam?'ON':''
-    $('#eyes meter').value=beam?1:0
-    $('#mouth output').textContent=''
-    $('#mouth meter').value=1-Math.max(0,ready-time)/2
-  }
   if(time<ready) $('#mouth output').textContent=(ready-time).toFixed(1)+'s'
   if($('#mouth').disabled!==(time<ready))$('#mouth').disabled=time<ready
   $('#eyes').classList.toggle('on',!!beam)
@@ -294,9 +297,41 @@ function update(now){
   effects(beam)
   // Face tracking and overlays keep running when the 3D view is stationary.
   if(dirty){
-    prepareView?.(camera)
-    renderer.render(scene,camera)
+    renderTown()
     dirty=false
   }
 }
-renderer.setAnimationLoop(update)
+export function setPlaying(value){
+  playing=value
+  release()
+  if(!value && menu.open)menu.close()
+  last=performance.now()
+  dirty=true
+  renderer.setAnimationLoop(value?update:null)
+}
+
+// Finish the first render behind the cover, including initial shader compilation.
+export const readyToPlay=loadTownAssets(scene).then(async()=>{
+  camera.rotation.set(homePitch,0,0,'YXZ')
+  camera.updateMatrixWorld()
+  const originals=new Map()
+  try{
+    for(const obj of scene.children)if(obj.material?.userData.projection){
+      originals.set(obj,obj.material)
+      obj.material=backend.material(obj.material)
+    }
+    draw=backend.pipeline(scene,camera)
+    renderTown()
+  }catch(error){
+    if(!renderer.isWebGPURenderer)throw error
+    console.warn('Retrying with WebGL',error)
+    for(const [obj,mat] of originals)obj.material=mat
+    renderer.dispose()
+    backend=await graphics(true)
+    renderer=backend.renderer
+    mount()
+    resize()
+    draw=backend.pipeline(scene,camera)
+    renderTown()
+  }
+})

@@ -1,6 +1,8 @@
+import {moduleGeometry} from './models.js'
 import {mobile} from './mobile.js'
 import * as T from './three.mjs'
-import * as C from './cannon-es.mjs'
+import R from './vendor/rapier.mjs'
+await R.init()
 
 function dustClouds(scene){
   const pixels=new Uint8Array(64*64*4)
@@ -38,19 +40,49 @@ function dustClouds(scene){
   return {emit,update}
 }
 
+// Assemble the Blender fracture tile into a hollow shell once at preload.
+// The collision boxes leave clearance at each jagged seam. Only the hit
+// building creates dynamic Rapier bodies, and resets reuse the same layout.
+function fractureWall({bounds,color}){
+  const panels=[]
+  const extent=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3())
+  const count=Math.min(mobile?4:9,Math.max(1,Math.round(extent.y/(mobile?4.2:3.2))))
+  const step=extent.y/count
+  for(let k=0;k<count;k++){
+    const y=bounds.min.y+(k+.5)*step
+    for(const sign of [-1,1])for(const axis of ['x','z']){
+      const along=axis==='x'?'z':'x'
+      const width=extent[along]-(axis==='x'?.65:0)
+      const slices=Math.min(mobile?2:3,Math.ceil(width/(mobile?7.2:5)))
+      for(let j=0;j<slices;j++){
+        const pos=new T.Vector3(center.x,y,center.z)
+        pos[axis]+=sign*(extent[axis]/2-.15)
+        pos[along]+=width*((j+.5)/slices-.5)
+        const dims=new T.Vector3(.27,step*.92,.27)
+        dims[along]=width/slices*.96
+        panels.push({pos,dims,color:color.clone().multiplyScalar(.72+.04*((k+2*j)%6))})
+      }
+    }
+  }
+  return panels
+}
+
 export function collapse(scene,objects,material){
-  const world=new C.World({gravity:new C.Vec3(0,-9.81,0),allowSleep:true})
-  world.broadphase=new C.SAPBroadphase(world)
-  world.solver.iterations=mobile?5:8
-  world.defaultContactMaterial.friction=.62
-  world.defaultContactMaterial.restitution=.12
-  const ground=new C.Body({shape:new C.Plane()})
-  ground.position.y=.24
-  ground.quaternion.setFromEuler(-Math.PI/2,0,0)
-  world.addBody(ground)
+  const world=new R.World({x:0,y:-9.81,z:0})
+  const dtFixed=1/(mobile?40:60)
+  world.timestep=dtFixed
+  world.numSolverIterations=mobile?3:5
+  world.createCollider(R.ColliderDesc.cuboid(160,1,160).setTranslation(0,-.76,0))
+  const fragments=new Set()
+  let accumulator=0
   const dust=dustClouds(scene)
   const active=new Set()
-  const rubble=new T.InstancedMesh(new T.BoxGeometry(),material,objects.length*56)
+  const shard=moduleGeometry('Fracture')
+  const finish=shard?material.clone():material
+  if(shard)finish.vertexColors=true
+  const rubble=new T.InstancedMesh(shard || new T.BoxGeometry(),finish,objects.length*56)
+  const sideTurn=new T.Matrix4().makeRotationY(Math.PI/2)
+  const roofTurn=new T.Matrix4().makeRotationX(Math.PI/2)
   rubble.name="fallen-panels"
   rubble.count=0
   rubble.frustumCulled=false
@@ -62,12 +94,15 @@ export function collapse(scene,objects,material){
     part.mesh.instanceMatrix.needsUpdate=true
   }
   function bodyAt(center,size,mass){
-    const body=new C.Body({
-      mass,position:new C.Vec3(center.x,center.y,center.z),
-      shape:new C.Box(new C.Vec3(size.x/2,size.y/2,size.z/2)),
-      angularDamping:.26,linearDamping:.08,sleepSpeedLimit:.33,sleepTimeLimit:.55
-    })
-    world.addBody(body)
+    const desc=mass?R.RigidBodyDesc.dynamic().setAngularDamping(.26).setLinearDamping(.08):R.RigidBodyDesc.fixed()
+    const rigid=world.createRigidBody(desc.setTranslation(center.x,center.y,center.z))
+    const shape=R.ColliderDesc.cuboid(size.x/2,size.y/2,size.z/2).setFriction(.62).setRestitution(.12)
+    if(mass)shape.setMass(mass)
+    world.createCollider(shape,rigid)
+    if(!mass)return rigid
+    const body={rigid,position:center.clone(),quaternion:new T.Quaternion(),
+      velocity:new T.Vector3(),angularVelocity:new T.Vector3(),mass,volume:size.x*size.y*size.z}
+    fragments.add(body)
     return body
   }
   // Broad collision volumes stay inexpensive even with hundreds of intact props.
@@ -75,12 +110,16 @@ export function collapse(scene,objects,material){
     const size=obj.box.getSize(new T.Vector3())
     obj.center=obj.box.getCenter(new T.Vector3())
     obj.collider=bodyAt(obj.center,size.multiplyScalar(.9),0)
+    const masses=obj.parts.filter(p=>p.structure)
+    if(masses.length)obj.fracture=masses.flatMap(fractureWall)
   }
   const rotation=new T.Quaternion(), pose=new T.Matrix4(), rendered=new T.Matrix4(), unit=new T.Vector3(1,1,1)
   function sync(body){
     pose.compose(body.position,rotation.copy(body.quaternion),unit)
     if(body.slot!==undefined){
-      rubble.setMatrixAt(body.slot,rendered.copy(pose).scale(body.dimensions))
+      rendered.copy(pose).scale(body.dimensions)
+      if(body.cut)rendered.multiply(body.cut)
+      rubble.setMatrixAt(body.slot,rendered)
       rubble.instanceMatrix.needsUpdate=true
     }
     for(const [part,local] of body.attachments)setPart(part,rendered.multiplyMatrices(pose,local))
@@ -92,17 +131,18 @@ export function collapse(scene,objects,material){
   function destroy(obj,point,blast=false){
     if(obj.broken)return
     obj.broken=true
-    world.removeBody(obj.collider)
+    obj.collider.setEnabled(false)
     const impact=point?.isVector3 ? point : obj.center
     const chunks=[]
     function piece(center,size,color){
       const volume=size.x*size.y*size.z
       const body=bodyAt(center,size,Math.max(.5,Math.min(16,volume)))
       body.attachments=[]
-      body.originalMass=body.mass
       body.dimensions=size
       body.age=0
       if(color){
+        if(shard && size.x<size.z)body.cut=sideTurn
+        if(shard && size.y<Math.min(size.x,size.z))body.cut=roofTurn
         body.slot=rubble.count++
         rubble.setColorAt(body.slot,color)
         rubble.instanceColor.needsUpdate=true
@@ -114,18 +154,12 @@ export function collapse(scene,objects,material){
       body.velocity.set(away.x+Math.random()-.5,Math.max(-2,away.y)+(blast?1.8:.15),away.z+Math.random()-.5)
       const spin=(blast?3:1.4)/Math.sqrt(Math.max(1,size.y*.4))
       body.angularVelocity.set((Math.random()-.5)*spin,.35*spin*(Math.random()-.5),(Math.random()-.5)*spin)
-      body.addEventListener('collide',event=>{
-        if(body.dusted || Math.abs(event.contact.getImpactVelocityAlongNormal())<3.2)return
-        body.dusted=true
-        dust.emit(body.position,Math.min(5,1.5+volume*.42))
-      })
       chunks.push(body)
       active.add(body)
       return body
     }
     const size=obj.box.getSize(new T.Vector3())
-    const masses=obj.parts.filter(p=>p.structure)
-    if(!masses.length){
+    if(!obj.fracture){
       const prop=piece(obj.center,size.multiplyScalar(.85))
       // Tip tall street furniture about a horizontal axis.
       if(size.y>size.x*1.4)prop.angularVelocity.z=prop.velocity.x<0?1.7:-1.7
@@ -138,7 +172,7 @@ export function collapse(scene,objects,material){
       }
       for(const part of obj.parts)attach(prop,part)
     }else{
-      // Split structural masses into hollow storeys. Each panel carries its
+      // Activate the prefabricated shell. Each panel carries its
       // original trim and windows in the panel's local coordinate system.
       const trim=[], assemblies=new Map()
       for(const part of obj.parts){
@@ -149,31 +183,7 @@ export function collapse(scene,objects,material){
           assemblies.get(part.assembly).push(part)
         }else trim.push(part)
       }
-      for(const mass of masses){
-        const box=mass.mesh.geometry.boundingBox.clone().applyMatrix4(mass.matrix)
-        const extent=box.getSize(new T.Vector3()), center=box.getCenter(new T.Vector3())
-        const count=Math.min(mobile?4:9,Math.max(1,Math.round(extent.y/(mobile?4.2:3.2))))
-        const step=extent.y/count
-        for(let k=0;k<count;k++){
-          const y=box.min.y+(k+.5)*step
-          for(const sign of [-1,1]){
-            const color=mass.color.clone().multiplyScalar(.7+Math.random()*.28)
-            for(const axis of ['x','z']){
-              const along=axis==='x'?'z':'x'
-              const width=extent[along]-(axis==='x'?.65:0)
-              const slices=Math.min(mobile?2:3,Math.ceil(width/(mobile?7.2:5)))
-              for(let j=0;j<slices;j++){
-                const pos=new T.Vector3(center.x,y,center.z)
-                pos[axis]+=sign*(extent[axis]/2-.15)
-                pos[along]+=width*((j+.5)/slices-.5)
-                const dims=new T.Vector3(.27,step*.92,.27)
-                dims[along]=width/slices*.96
-                piece(pos,dims,color)
-              }
-            }
-          }
-        }
-      }
+      for(const {pos,dims,color} of obj.fracture)piece(pos,dims,color)
       const panels=chunks.slice()
       const v=new T.Vector3()
       for(const part of trim){
@@ -211,26 +221,38 @@ export function collapse(scene,objects,material){
         for(const p of parts)attach(body,p)
       }
     }
-    for(const body of chunks)sync(body)
+    for(const body of chunks){
+      body.rigid.setRotation(body.quaternion,true)
+      body.rigid.setLinvel(body.velocity,true)
+      body.rigid.setAngvel(body.angularVelocity,true)
+      sync(body)
+    }
     dust.emit(obj.box.clampPoint(impact,new T.Vector3()),blast?6:3)
   }
   function update(dt){
     const moving=active.size>0
     if(moving){
-      const startStep=world.stepnumber
-      const hz=mobile?40:60
-      world.step(1/hz,Math.min(dt,.15),mobile?3:9)
-      const simulated=(world.stepnumber-startStep)/hz
-      for(const body of active){
-        body.age+=simulated
+      accumulator+=Math.min(dt,.15)
+      const steps=Math.min(mobile?3:9,Math.floor(accumulator/dtFixed))
+      accumulator%=dtFixed
+      for(let i=0;i<steps;i++)world.step()
+      if(steps)for(const body of active){
+        const r=body.rigid
+        body.age+=steps*dtFixed
+        body.position.copy(r.translation())
+        body.quaternion.copy(r.rotation())
+        const falling=body.velocity.y
+        body.velocity.copy(r.linvel())
+        body.angularVelocity.copy(r.angvel())
+        if(!body.dusted && falling < -3.2 && body.velocity.y-falling>2.5){
+          body.dusted=true
+          dust.emit(body.position,Math.min(5,1.5+body.volume*.42))
+        }
         sync(body)
-        if(body.sleepState===C.Body.SLEEPING || (body.age>9 && body.velocity.lengthSquared()<.25)){
-          // Keep settled piles collidable without paying for more integration.
-          body.mass=0
-          body.type=C.Body.STATIC
-          body.velocity.setZero()
-          body.angularVelocity.setZero()
-          body.updateMassProperties()
+        if(r.isSleeping() || (body.age>9 && body.velocity.lengthSq()<.25)){
+          r.setBodyType(R.RigidBodyType.Fixed,false)
+          body.velocity.setScalar(0)
+          body.angularVelocity.setScalar(0)
           active.delete(body)
         }
       }
@@ -257,15 +279,11 @@ export function collapse(scene,objects,material){
         count++
       }
     }
-    for(const body of world.bodies){
-      if(!body.attachments)continue
+    for(const body of fragments){
       const force=pressure(body.position)
       if(!force)continue
-      if(body.type===C.Body.STATIC){
-        body.mass=body.originalMass
-        body.type=C.Body.DYNAMIC
-        body.updateMassProperties()
-        body.wakeUp()
+      if(!active.has(body)){
+        body.rigid.setBodyType(R.RigidBodyType.Dynamic,true)
         active.add(body)
       }
       body.age=0
@@ -274,7 +292,9 @@ export function collapse(scene,objects,material){
       body.velocity.z+=ray.direction.z*speed
       body.velocity.y+=(.55+ray.direction.y*.5)*speed
       body.angularVelocity.z+=speed*.2
-      if(body.velocity.length()>24)body.velocity.scale(24/body.velocity.length(),body.velocity)
+      body.velocity.clampLength(0,24)
+      body.rigid.setLinvel(body.velocity,true)
+      body.rigid.setAngvel(body.angularVelocity,true)
     }
     return count
   }
@@ -286,9 +306,11 @@ export function collapse(scene,objects,material){
     active.clear()
     dust.update(5)
     rubble.count=0
-    for(const body of [...world.bodies])if(body.attachments)world.removeBody(body)
+    accumulator=0
+    for(const body of fragments)world.removeRigidBody(body.rigid)
+    fragments.clear()
     for(const obj of objects)if(obj.broken){
-      world.addBody(obj.collider)
+      obj.collider.setEnabled(true)
       for(const part of obj.parts){
         setPart(part,part.matrix)
         if(obj.car){
@@ -299,5 +321,5 @@ export function collapse(scene,objects,material){
       obj.broken=false
     }
   }
-  return {destroy,update,reset,blow,clearWind}
+  return {destroy,update,reset,blow,clearWind,dispose:()=>world.free()}
 }

@@ -1,0 +1,64 @@
+[hidden]{display:none!important}
+body:not([data-stage="play"]) main{visibility:hidden}
+#gate{position:fixed;inset:0;overflow:auto;background:radial-gradient(#dfd3b8 1px,transparent 1.5px) 0 0/8px 8px,#fff6df;display:grid;align-items:center}
+#cover{min-height:100%;display:flex;align-items:center;position:relative;isolation:isolate}
+#poster,#poster::after{position:absolute;inset:0 0 0 43%;clip-path:polygon(15% 0,100% 0,100% 100%,0 100%);background:#152038;z-index:-1}
+#poster::after{content:"";inset:0 0 0 8px;background:#193cb1 url(hero.svg) 46% center/cover no-repeat}
+#intro{width:48%;text-align:center;padding:36px 2vw}
+.series,.subtitle{display:inline-block;padding:6px 16px;letter-spacing:2px;border:3px solid #152038;background:#152038;color:white;font:900 14px system-ui;transform:skew(-8deg)}
+.series span{color:#ffd836}
+#title{font-size:min(8.6vw,128px);line-height:1.16;margin:12px 0 4px;transform:rotate(-4deg) skew(-9deg);font-weight:1000;letter-spacing:-.07em;text-shadow:4px 5px #ffd029;-webkit-text-stroke:.025em #152038}
+#title span{color:#fa4436;-webkit-text-stroke:.03em #152038}
+.subtitle{color:#152038;background:#ffd937;font-size:clamp(20px,2.2vw,36px);letter-spacing:.23em;padding:2px .36em 2px .6em;transform:rotate(-4deg) skew(-9deg);box-shadow:3px 4px #152038}
+.powers{display:flex;justify-content:center;gap:clamp(20px,3vw,64px);margin:clamp(28px,6vh,66px) auto 30px;font-size:clamp(14px,1.2vw,20px)}
+.powers svg{display:block;width:56px;margin:0 auto 8px;stroke:#152038;stroke-width:3.6;stroke-linejoin:round;stroke-linecap:round}
+#start{width:min(360px,88%);color:white;font-size:clamp(20px,2vw,30px);letter-spacing:.12em;background:#e4362f;padding:13px 0;box-shadow:5px 6px #152038;border:4px solid #152038;transition:transform .15s}
+#start::after{content:"";display:inline-block;margin-left:18px;border: .37em solid transparent;border-left:.55em solid #ffde42}
+#start:hover{transform:translateY(-3px)}
+#start:focus-visible{outline:4px solid #215cff;outline-offset:8px}
+#notice{font-size:clamp(13px,1.1vw,17px);margin:24px auto 6px;text-wrap:balance}
+#notice.error{color:#ae2722}
+#intro small{color:#555c69}
+#setup{width:min(90%,480px);margin:18px auto;text-align:center;padding:28px 22px;background:#fffefa;border:4px solid #152038;box-shadow:7px 8px #152038;border-radius:20px}
+#step{font-size:30px;margin:14px auto}
+#preview{aspect-ratio:4/3;width:min(100%,48vh);margin:auto;background:#152038 url(hero.svg) center/cover;border-radius:14px}
+body[data-stage="setup"] #screen{inset:auto;position:relative;width:100%;height:100%;box-shadow:none}
+body[data-stage="setup"] #reset{display:none}
+#screen{z-index:1}
+#screen video,#screen canvas{inset:0;object-fit:contain}
+#progress{display:block;width:min(100%,48vh);height:14px;accent-color:#2656d9;margin:16px auto 0}
+#guide{margin:12px auto 0;min-height:1.5em}
+#loading{font-size:14px;color:#244bbb;margin-top:12px}
+#loading::before{content:"";display:inline-block;width:13px;height:13px;vertical-align:-3px;margin-right:7px;border:3px solid #bbcff9;border-top-color:currentColor;border-radius:50%;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#loading::before{animation:none}}
+@media(max-aspect-ratio:1/1){
+  #cover{flex-direction:column}
+  #poster,#poster::after{clip-path:polygon(0 0,100% 0,100% 87%,0 100%)}
+  #poster{position:relative;inset:auto;width:100%;min-height:clamp(190px,39svh,510px);flex:1}
+  #poster::after{inset:0 0 6px;background-position:center 44%}
+  #intro{width:100%;padding:0 12px max(24px,env(safe-area-inset-bottom));margin-top:-22px}
+  #title{font-size:min(18vw,108px);margin:6px 0}
+  .series{font-size:12px}
+  .powers{margin:26px auto 18px;gap:9vw}
+  .powers svg{width:44px;margin-bottom:4px}
+  #notice{margin-top:20px}
+}
+@media(max-height:560px) and (orientation:landscape){
+  #intro{padding:14px 12px}
+  #title{font-size:min(8vw,16vh);margin:4px 0}
+  .series{font-size:10px;padding:1px 8px}
+  .subtitle{font-size:16px}
+  .powers{margin:15px auto 10px;font-size:12px}
+  .powers svg{width:32px;margin-bottom:2px}
+  #start{padding:6px 0;font-size:18px}
+  #notice{margin-top:12px;font-size:12px}
+  #intro small{font-size:10px}
+  #setup{padding:12px;margin:8px auto}
+  #setup .series{display:none}
+  #step{font-size:20px;margin:0 auto 6px}
+  #guide,#loading,#progress{margin-top:6px}
+}
+body[data-stage="play"] :is(#gate,#setup,#preview){display:contents}
+body[data-stage="play"] #setup>:not(#preview){display:none}
+body[data-stage="play"] #reset{display:block}

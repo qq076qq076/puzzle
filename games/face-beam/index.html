@@ -4,24 +4,50 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>顏面發光！｜小鎮大破壞</title>
 <link rel="stylesheet" href="game.css">
-<body>
-<main>
+<link rel="stylesheet" href="home.css">
+<body data-stage="home">
+<section id="gate" aria-labelledby="title">
+  <div id="cover">
+    <div id="poster" aria-hidden="true"></div>
+    <div id="intro">
+      <div class="series">FACE BEAM <span>★</span> 360°</div>
+      <h1 id="title">顏面發光<span>!</span></h1>
+      <div class="subtitle">小鎮大破壞</div>
+      <div class="powers">
+        <div><svg viewBox="0 0 64 46"><path d="M3 8L28 18Q9 35 3 8M61 8L36 18Q55 35 61 8" fill="white"/><path d="M15 21L6 40M49 21L40 40" stroke="#f54343" stroke-width="6"/></svg>睜眼發射</div>
+        <div><svg viewBox="0 0 64 46"><path d="M7 16H36a6 6 0 1 0-6-6M3 24H51a6 6 0 1 0-6-6M11 32H36a6 6 0 1 1-6 6" fill="none"/></svg>嘟嘴吹風</div>
+        <div><svg viewBox="0 0 64 46"><ellipse cx="24" cy="22" rx="17" ry="19" fill="#192138"/><path d="M11 12Q24 19 37 12Q24 -3 11 12" fill="white"/><path d="M18 28Q23 19 29 23L61 32L55 44Z" fill="#6ceaff"/></svg>張嘴放炮</div>
+      </div>
+      <button id="start">開始遊戲</button>
+      <p id="notice" role="status">按下開始後，請允許使用鏡頭並正視前方 2 秒。</p>
+      <small>影像僅在裝置上辨識，不錄影、不上傳。</small>
+    </div>
+  </div>
+  <section id="setup" aria-labelledby="step" hidden>
+    <div class="series">FACE BEAM <span>★</span> 360°</div>
+    <h2 id="step">準備鏡頭</h2>
+    <div id="preview"><div id="screen">
+<video playsinline muted autoplay></video><canvas></canvas>
+<span id="badge">鏡頭未開啟</span>
+<button id="reset" disabled>校正</button>
+</div>
+</div>
+    <progress id="progress" max="2000" aria-label="臉部校正進度"></progress>
+    <p id="guide" role="status"></p>
+    <div id="loading" role="status">城鎮載入中…</div>
+  </section>
+</section>
+<main inert>
 <div id="world"></div><canvas id="fx"></canvas>
 <header><h1>顏面發光<span>!</span></h1><b>摧毀　<output id="hits">0</output></b></header>
 <div id="bearing"></div>
 <nav><button id="center">置中</button><button id="gyro">體感</button><button id="pause">暫停</button></nav>
 <div id="aim"></div>
-<div id="screen">
-<video playsinline muted autoplay></video><canvas></canvas>
-<span id="badge">鏡頭未開啟</span>
-<button id="reset" disabled>校正</button>
-</div>
 <footer>
 <div id="hint" role="status">轉頭瞄準城鎮，方向鍵或拖曳環視</div>
 <div id="actions">
 <button id="eyes">雙眼雷射 <output></output><small>睜眼 · 空白鍵</small><meter min="0" max="1" value="0"></meter></button>
 <button id="wind">吹風 <output></output><small>嘟嘴 · 按住 W</small><meter min="0" max="1" value="0"></meter></button>
-<button id="toggle">開啟鏡頭</button>
 <button id="mouth">光炮 <output></output><small>張大嘴巴 · F</small><meter min="0" max="1" value="0"></meter></button>
 </div>
 <small>鏡頭僅供本機辨識，不錄影、不上傳</small>
@@ -31,9 +57,9 @@
 <p>用方向鍵或拖曳環視小鎮，按 R 置中。手機可啟用體感，讓螢幕保持朝向自己。</p>
 <p>鏡頭校正後，左右轉頭或抬頭低頭瞄準。睜大雙眼，或皺眉搭配瞇眼、皺鼻，即可持續發射，張嘴發射範圍光炮，閉嘴後等 2 秒再發。嘟嘴或按住 W 持續吹風，可吹倒街邊物件並推動瓦礫。也可直接按住空白鍵發射雷射或按 F 放光炮。</p>
 <label>表情靈敏度<input type="range" min="0" max="100" value="50"></label>
-<p><a href="lab.html">表情實驗室</a></p>
+
 <button id="resume">繼續遊戲</button> <button id="rebuild">重建城鎮</button>
 </dialog>
 </main>
-<script type="module" src="game.js"></script>
+<script type="module" src="entry.js"></script>
 </body></html>

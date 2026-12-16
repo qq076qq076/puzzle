@@ -17,10 +17,13 @@ export function destructibles(scene,batches,objects){
       mesh.setMatrixAt(i,matrix)
       mesh.setColorAt(i,color)
       if(!owner)return
-      owner.parts.push({mesh,i,matrix,color,structure,assembly})
+
       bounds.copy(shape.boundingBox).applyMatrix4(matrix)
       if(shape.name==='lamp')bounds.expandByVector(new T.Vector3(.26,0,.26))
       owner.box.union(bounds)
+      const broad=shape.name==='lamp' || shape.name==='branches'
+      if(broad)owner.coarseHit=true
+      owner.parts.push({mesh,i,matrix,color,structure,assembly,bounds:bounds.clone()})
     })
     scene.add(mesh)
   }
@@ -30,7 +33,7 @@ export function destructibles(scene,batches,objects){
     const ray=raycaster.ray
     for(const obj of objects){
       if(obj.broken || !ray.intersectsBox(obj.box))continue
-      if(obj.parts.some(p=>['lamp','branches'].includes(p.mesh.geometry.name))){
+      if(obj.coarseHit){
         const hit=ray.intersectBox(obj.box,new T.Vector3())
         if(hit && ray.origin.distanceTo(hit)<nearest){
           nearest=ray.origin.distanceTo(hit)
@@ -40,6 +43,7 @@ export function destructibles(scene,batches,objects){
         continue
       }
       for(const part of obj.parts){
+        if(!ray.intersectsBox(part.bounds))continue
         probe.geometry=part.mesh.geometry
         probe.matrixWorld.copy(part.matrix)
         hits.length=0

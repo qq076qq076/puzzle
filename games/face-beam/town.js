@@ -1,3 +1,4 @@
+import {architecture} from './architecture.js'
 import {mobile} from './mobile.js'
 import {treeModel,carBody} from './detail.js'
 import {lampModel} from './surfaces.js'
@@ -16,11 +17,14 @@ export function town(scene) {
   sun.shadow.normalBias=.042
   sun.shadow.bias=-.00015
   scene.add(new T.HemisphereLight(0xe7f2ff,0xe4c9b2,mobile?1.55:1.12),sun)
-  const sky=new T.Mesh(new T.SphereGeometry(230,48,24),new T.ShaderMaterial({
-    side:T.BackSide,
-    vertexShader:'varying float y; void main(){y=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'varying float y;void main(){gl_FragColor=vec4(mix(vec3(.96,.97,.87),vec3(.31,.56,.80),smoothstep(-20.,116.,y)),1.);}'
-  }))
+  const dome=new T.SphereGeometry(230,48,24)
+  const colors=[],horizon=new T.Color(0xf5f7de),blue=new T.Color(0x4f8fcc)
+  for(let i=0;i<dome.attributes.position.count;i++){
+    const t=T.MathUtils.smoothstep(dome.attributes.position.getY(i),-20,116)
+    colors.push(...horizon.clone().lerp(blue,t).toArray())
+  }
+  dome.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const sky=new T.Mesh(dome,new T.MeshBasicMaterial({side:T.BackSide,vertexColors:true,fog:false}))
   sky.name='fallback-sky'
   scene.add(sky)
   let seed=92
@@ -54,16 +58,17 @@ export function town(scene) {
     anchor.rotation.y=a
     anchor.updateMatrix()
   }
-  function add(x,y,z,w,h,d,color,shape=cube,tilt=0,structure=false){
+  function add(x,y,z,w,h,d,color,shape=cube,tilt=0,structure=false,yaw=0){
     if(shape===cube && structure)shape=stone
     if(shape===cube && color===dark && h>1 && Math.max(w,d)>1)shape=glass
     item.position.set(x,y,z)
-    item.rotation.z=tilt
+    item.rotation.set(0,yaw,tilt,'YXZ')
     item.scale.set(w,h,d)
     item.updateMatrix()
     if(!batches.has(shape)) batches.set(shape,[])
     batches.get(shape).push([item.matrix.clone().premultiply(anchor.matrix),new T.Color(color),owner,structure,owner?.assembly])
   }
+  const {block,boards,pane}=architecture(add,{cube,stone,plaster})
   const white=0xf1e8d6, dark=0x223648, red=0xae4331
   add(0,-.4,0,220,.6,220,0x789565)
   add(0,0,0,27,.2,27,0xffffff,paving)
@@ -156,78 +161,12 @@ export function town(scene) {
     }
     for(let row=0;row<5;row++) for(let col=0;col<5;col++){
       const x=12+row*10,z=-12-col*10
-      const distant=mobile && x*x+z*z>1156
-      const tower=row+col>=3 && random()<.42
-      const h=tower?15+Math.floor(random()*6)*2.5:6+Math.floor(random()*3)*2.5
-      const wall=[0xcf9776,0xe5dbcf,0xcc816b,0x95aa9f,0xd9bd91][Math.floor(random()*5)]
-      const roof=[red,0x425362,0xbd6543][Math.floor(random()*3)]
+      const tower=row+col>=3 && random()<.48
+      const h=tower?18.5+Math.floor(random()*8)*2.5:8.5+Math.floor(random()*3)*2.5
       owner=null
       add(x,0,z,9.6,.5,9.6,white,paving)
       begin(tower ? .55 : .32)
-      const brick=!tower && (side+row+col)%3===0
-      add(x,h/2,z,7,h,7,tower?0xafc2cf:brick?0xfff4e3:wall,brick?stone:plaster,0,true)
-      add(x,h,z,7.7,.45,7.7,white)
-      if(tower){
-        add(x,h+1,z,4,2,4,0x42778e)
-        add(x,h+3,z,.16,3,.16,dark)
-        add(x,h+4.5,z,.22,.22,.22,red,ball)
-      }else{
-        for(const sign of [-1,1])add(x+sign*1.94,h+1,z,4.45,.42,7.9,roof===red?0xffeedd:roof===0x425362?0x6e95ae:0xffd4ab,roofTile,-sign*.44)
-        add(x,h+1,z,.36,2,7.95,roof)
-        add(x+2,h+1.5,z-2,.9,2.8,.9,wall)
-        add(x+2,h+3,z-2,1.15,.28,1.15,red)
-        for(let j=0;j<4;j++)add(x,h+.25+j*.4,z,6.9-1.7*j,.45,7,wall)
-      }
-      for(let floor=4.5;floor<h;floor+=2.5){
-        if(tower){
-          const glassTint=[0x214669,0x2d6d8b,0x396381,0x285581][(row+col+side)%4]
-          add(x,floor,z,7.15,1.42,7.15,glassTint,glass)
-          if(!distant)for(const k of [-2.4,-.8,.8,2.4]){
-            add(x+k,floor,z+3.59,.11,1.5,.1,0xa3c6d8)
-            add(x-3.59,floor,z+k,.1,1.5,.11,0xa3c6d8)
-          }
-          add(x,floor-.8,z,7.32,.17,7.32,white)
-          continue
-        }
-        for(const k of [-2,0,2]){
-          const pane=random()<.10?0xf9c882:dark
-          add(x+k,floor,z+3.51,1.1,1.4,.1,pane)
-          add(x-3.51,floor,z+k,.1,1.4,1.1,pane)
-          if(distant)continue
-          for(const side of [-1,1]){
-            add(x+k+side*.6,floor,z+3.57,.1,1.55,.13,white)
-            add(x-3.57,floor,z+k+side*.6,.13,1.55,.1,white)
-          }
-          add(x+k,floor,z+3.59,.055,1.4,.08,white)
-          add(x-3.59,floor,z+k,.08,1.4,.055,white)
-          add(x+k,floor+.18,z+3.58,1.2,.08,.12,white)
-          add(x-3.58,floor+.18,z+k,.12,.08,1.2,white)
-          add(x+k,floor-.75,z+3.6,1.4,.15,.32,white)
-          add(x-3.6,floor-.75,z+k,.32,.15,1.4,white)
-        }
-        if(!distant && floor===4.5){
-          add(x,floor-.7,z+3.88,5,.2,.9,white)
-          add(x,floor-.4,z+4.28,5,.55,.16,roof)
-          for(let j=-2;j<=2;j++)add(x+j,floor,z+4.05,.55,.32,.36,0x36ab64,ball)
-        }
-      }
-      add(x,1.55,z+3.51,5.9,2.6,.15,dark)
-      add(x-3.51,1.55,z,.15,2.6,5.9,dark)
-      if(distant){
-        // One canopy per side keeps the same collision envelope as the stripes.
-        add(x,3,z+4,7,.38,1.35,roof)
-        add(x-4,3,z,1.35,.38,7,roof)
-        continue
-      }
-      for(let i=-3;i<=3;i++){
-        const shade=i%2?roof:white
-        add(x+i,3,z+4,1,.38,1.35,shade)
-        add(x-4,3,z+i,1.35,.38,1,shade)
-      }
-      for(const sign of [-1,1]){
-        add(x+sign*1.2,1.6,z+3.62,.2,2.7,.12,white)
-        add(x-3.62,1.6,z+sign*1.2,.12,2.7,.2,white)
-      }
+      block(x,z,side,row,col,tower,h)
     }
     begin(.65)
     // Station clock, windmill, lighthouse and lantern gate.
@@ -236,8 +175,18 @@ export function town(scene) {
       for(const sign of [-1,1])add(sign*5.7,10,-39,5.4,.6,7.5,red,roofTile)
       add(0,6.5,-35,16,.45,2,red,roofTile)
       for(let j=-3;j<=3;j++){
-        add(j*2.25,8.25,-35.45,1.25,2,.2,dark)
+        add(j*2.25,8.25,-35.45,1.25,2,.2,0xffffff,pane)
         add(j*2.25,3,-34.4,.42,6.4,.42,white)
+      }
+      for(const y of [6.05,6.86])add(0,y,-33.89,16,.11,.26,0xb29155)
+      add(0,6.46,-33.86,16,.73,.24,0x192d32)
+      add(0,6.46,-33.7,6.8,.74,.09,0xffffff,boards[5])
+      for(let j=-3;j<=3;j++){
+        const x=j*2.25
+        for(const y of [.65,5.72])add(x,y,-34.4,.74,.53,.74,0xe2ccb0)
+        add(x,3.2,-34.15,.19,4.65,.15,0xa18c74)
+        add(x,9.37,-35.23,1.6,.18,.42,white)
+        add(x,7.19,-35.23,1.59,.16,.46,white)
       }
       add(0,14,-38,6,8,6,white,plaster,0,true)
       owner.assembly="spire"
@@ -273,10 +222,19 @@ export function town(scene) {
       }
       for(const y of [10.6,11.2,17.45])add(0,y,-38,6.4,.2,6.4,white)
       for(const x of [-2.76,2.76])add(x,14.3,-34.95,.31,6.25,.29,0xc6a785)
-      for(let i=-2;i<=2;i++)add(i*3.25,3,-35.4,2.6,6,.3,dark)
+      for(let i=-2;i<=2;i++)add(i*3.25,3,-35.4,2.6,6,.3,0xabbdbd,pane)
     } else if(side===1){
       add(0,8,-35,6,16,6,white,cube,0,true)
-      for(const h of [3,7,11])add(0,h,-31.94,1.6,2,.2,dark)
+      for(const y of [7,11]){
+        for(const x of [-1.24,1.24]){
+          add(x,y,-31.94,1.63,2.38,.19,white,pane)
+          for(const k of [-1,1])add(x,y+1.26*k,-31.84,1.96,.15,.43,white)
+        }
+      }
+      for(const y of [.59,4.94,15.11])add(0,y,-35,6.45,.34,6.45,white)
+      add(0,2.38,-31.92,4,3.4,.22,dark)
+      for(let j=0;j<14;j++)add(0,.86+j*.23,-31.78,3.72,.18,.1,0x657471)
+      add(0,4.45,-31.72,4.96,.68,.16,white,boards[4])
       owner.assembly="spire"
       add(0,18,-35,5,6,5,red,cone)
       owner.assembly=null

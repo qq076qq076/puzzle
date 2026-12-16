@@ -8,19 +8,18 @@ export function windTrails(scene){
       const n=vertices.length/3
       vertices.push(0,0,0,0,0,0)
       const a=Math.sin(Math.PI*j/segments)
-      alphas.push(a,a)
+      alphas.push(1,1,1,a,1,1,1,a)
       if(j)indices.push(n-2,n-1,n,n,n-1,n+1)
     }
   }
   const meshData=new T.BufferGeometry()
   const positions=new T.Float32BufferAttribute(vertices,3)
   meshData.setAttribute('position',positions)
-  meshData.setAttribute('opacity',new T.Float32BufferAttribute(alphas,1))
+  meshData.setAttribute('color',new T.Float32BufferAttribute(alphas,4))
   meshData.setIndex(indices)
-  const trails=new T.Mesh(meshData,new T.ShaderMaterial({
+  const trails=new T.Mesh(meshData,new T.MeshBasicMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,
-    vertexShader:'attribute float opacity; varying float a; void main(){a=opacity; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'varying float a; void main(){gl_FragColor=vec4(.74,1.,.97,.84*a);}'
+    vertexColors:true,color:0xbdfff7,opacity:.84
   }))
   trails.frustumCulled=false
   trails.visible=false

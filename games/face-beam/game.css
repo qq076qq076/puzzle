@@ -24,7 +24,7 @@ footer{bottom:max(12px,env(safe-area-inset-bottom));text-align:center;width:min(
 #actions button{width:32%;padding:9px 4px}
 #eyes{background:#ffe4de;--tone:#ff493c}
 #mouth{background:#defaff;--tone:#04bde9}
-#toggle,#resume{background:#ffda32}
+#resume{background:#ffda32}
 small,meter{display:block;font-size:12px;font-weight:600}
 meter{width:86%;height:10px;margin:3px auto 0}
 meter::-webkit-meter-optimum-value{background:var(--tone)}
@@ -52,7 +52,7 @@ b{font-size:12px;padding:3px 10px}
 }
 @media(max-height:520px){footer>small{display:none}#bearing{top:18px}#actions{margin:4px auto 0}footer{bottom:8px}#screen{width:94px}#hint{padding:2px 12px}}
 footer{width:min(98%,720px)}
-#actions button{width:24%;min-width:0}
+#actions button{width:31%;min-width:0}
 #wind{background:#d0fff0;--tone:#04bd91}
 #wind.on{background:#73f4cb}
 @media(max-width:520px){#actions{gap:4px}#actions button{font-size:12px}#actions output{font-size:10px;display:block;min-height:13px}#hint{max-width:95%}#screen{width:94px}}

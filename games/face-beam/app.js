@@ -3,7 +3,8 @@ import {createTracker} from './tracker.mjs'
 import {mobile} from './device.js'
 
 export let expression = {}
-export const cameraActive = () => active
+let onCamera=()=>{}
+export function observeCamera(handler){onCamera=handler}
 const $ = selector => document.querySelector(selector)
 const video = $('video'), canvas = $('#screen canvas'), ctx = canvas.getContext('2d')
 const toggle = $('#toggle'), reset = $('#reset'), hint = $('#hint')
@@ -18,8 +19,10 @@ export function suspendTracking(value) {
 let detector, session = 0, active = false, input, frame, watchdog
 
 function meter(id,value=0,status='') {
-  $(id+' meter').value = value
-  $(id+' output').textContent = status || Math.round(value*100)+'%'
+  const bar=$(id+' meter'), output=$(id+' output')
+  const text=status || Math.round(value*100)+'%'
+  if(bar.value!==value)bar.value=value
+  if(output.textContent!==text)output.textContent=text
 }
 
 function clear(message) {
@@ -31,10 +34,12 @@ function clear(message) {
   meter('#wind')
   hint.textContent = message
   $('#badge').textContent = active ? '等待辨識' : '鏡頭未開啟'
+  onCamera({phase:active?'waiting':'stopped',message})
 }
 
 export function stop(message='鏡頭已關閉。再次開啟即可重新校正。') {
   active = false
+  suspended=false
   session++
   cancelAnimationFrame(frame)
   clearTimeout(watchdog)
@@ -42,7 +47,7 @@ export function stop(message='鏡頭已關閉。再次開啟即可重新校正�
   video.srcObject = null
   input = null
   $('#screen').classList.remove('live')
-  toggle.textContent = '開啟鏡頭'
+  if(toggle)toggle.hidden=false
   reset.disabled = true
   clear(message)
 }
@@ -109,8 +114,10 @@ function applySample(result,now) {
   $('#badge').textContent = state.remaining ? '校正中' : '追蹤中'
   if (state.remaining) {
     hint.textContent = '請正視前方、放鬆並閉嘴，保持 '+Math.ceil(state.remaining/1000)+' 秒'
+    onCamera({phase:'calibrating',message:hint.textContent,remaining:state.remaining})
     return
   }
+  onCamera({phase:'ready'})
   meter('#eyes',state.eyes,state.beam?'發射中':'')
   meter('#mouth',state.mouth,state.blast?'發射！':state.cooldown?(state.cooldown/1000).toFixed(1)+'s':'')
   meter('#wind',state.puff,state.wind?'吹風中':'')
@@ -126,24 +133,26 @@ function calibrate() {
   clear('請正對鏡頭，放鬆眉毛並閉嘴。')
 }
 reset.onclick=calibrate
-toggle.onclick=async()=>{
-  if (active) return stop()
+if(toggle)toggle.onclick=startCamera
+export async function startCamera(){
+  if(active)return
   if (!navigator.mediaDevices?.getUserMedia) return stop('請用 HTTPS 或 localhost 在支援攝影機的瀏覽器開啟。')
   const token=++session
   active=true
-  toggle.textContent='取消'
+  if(toggle)toggle.hidden=true
   hint.textContent='請允許使用鏡頭，接著會載入本機辨識模型。'
+  onCamera({phase:'permission',message:hint.textContent})
   try {
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:mobile?480:640},frameRate:{ideal:mobile?20:30}},audio:false})
     if (token!==session) return stream.getTracks().forEach(t=>t.stop())
     stream.getVideoTracks()[0].onended=()=>{if(token===session) stop('鏡頭連線中斷，請重新開啟。')}
     video.srcObject=stream
     $('#screen').classList.add('live')
-    toggle.textContent='關閉鏡頭'
     hint.textContent='正在載入臉部辨識模型…'
+    onCamera({phase:'model',message:hint.textContent})
     await video.play()
     if (token!==session) return
-    detector ??= createTracker(mobile).catch(error=>{detector=null;throw error})
+    detector ??= createTracker(true).catch(error=>{detector=null;throw error})
     const sample=await detector
     if(token!==session)return
     reset.disabled=false
@@ -181,5 +190,5 @@ toggle.onclick=async()=>{
     stop(({NotAllowedError:'未取得鏡頭權限，請在瀏覽器網站設定中允許攝影機。',NotFoundError:'找不到攝影機，請確認裝置已連接。',NotReadableError:'鏡頭可能被其他程式占用，請關閉後重試。'})[error.name] || '無法啟動辨識，請重新整理並確認模型檔案可用。')
   }
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden && active) stop()})
-window.addEventListener('pagehide',()=>stop())
+document.addEventListener('visibilitychange',()=>{if(document.hidden && active) stop('已暫停遊戲，請重新開啟鏡頭並校正。')})
+window.addEventListener('pagehide',()=>{if(active)stop()})
