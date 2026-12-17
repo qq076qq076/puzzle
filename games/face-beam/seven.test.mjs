@@ -47,9 +47,9 @@ test('換手、手消失、重設或短暫前指都不發射',()=>{
     m.update([hand('up')],0)
     m.update([hand('up')],150)
     if(action==='reset')m.reset()
-    if(action==='lost')m.update([],380)
+    if(action==='lost')m.update([],480)
     const front=hand('forward',action==='switch'?-1:1)
-    const t=action==='lost'?400:230
+    const t=action==='lost'?500:230
     assert.ok(!m.update([front],t).shot)
     assert.ok(!m.update(action==='jitter'?[]:[front],t+80).shot)
   }
@@ -69,4 +69,56 @@ test('火球飛行後在原落點爆發一次，重建會清除飛行中效果',
   cannon.reset()
   assert.equal(cannon.update(camera,2),false)
   assert.equal(hits.length,1)
+})
+
+test('快速比七及拇指被遮住時仍能發射，維持前指不重複',()=>{
+  const m=new SevenMotion(),up=hand('up'),front=hand('forward',1,false)
+  m.update([up],0)
+  assert.equal(m.update([up],66).phase,'ready')
+  assert.equal(m.update([front],125).shot,false)
+  assert.equal(m.update([front],158).shot,true)
+  for(let t=200;t<3000;t+=50)assert.equal(m.update([front],t).shot,false)
+})
+
+test('轉動中短暫漏抓、同一手低信心標籤翻轉和深度低估可恢復',()=>{
+  const m=new SevenMotion()
+  const up=hand('up')
+  const angled={...hand('forward',-1,false),confidence:.6,forward:false,depth:.35,lift:.42,reach:.52}
+  m.update([up],0)
+  m.update([up],80)
+  m.update([],250)
+  assert.equal(m.update([angled],345).phase,'ready')
+  m.update([],405)
+  assert.ok(m.update([angled],475).shot)
+})
+
+test('靈敏度改變前指門檻，停在同一角度及向旁邊轉不發射',()=>{
+  const up=hand('up')
+  function fire(front,sensitivity){
+    const m=new SevenMotion()
+    m.update([up],0,sensitivity)
+    m.update([up],120,sensitivity)
+    m.update([front],210,sensitivity)
+    return m.update([front],270,sensitivity).shot
+  }
+  const shallow={...hand('forward'),forward:false,depth:.26,lift:.44,reach:.56}
+  assert.ok(fire(shallow,90))
+  assert.equal(fire(shallow,10),false)
+  assert.equal(fire({...shallow,depth:0},100),false)
+  assert.equal(fire(up,100),false)
+  assert.equal(fire({...shallow,x:.95},100),false)
+})
+
+test('超過轉向時限要重新比七，單幀起手不能發射',()=>{
+  for(const late of [true,false]){
+    const m=new SevenMotion()
+    m.update([hand('up')],0)
+    if(late){
+      m.update([hand('up')],100)
+      for(let t=200;t<=2400;t+=100)m.update([{...hand('up'),up:false}],t)
+    }
+    const t=late?2500:100
+    m.update([hand('forward')],t)
+    assert.equal(m.update([hand('forward')],t+70).shot,false)
+  }
 })

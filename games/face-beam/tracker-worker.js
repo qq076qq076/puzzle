@@ -3,7 +3,7 @@ let detect
 self.onmessage=async({data})=>{
   try{
     if(data.init){
-      const {localTracker}=await import('./tracker.mjs?v=8')
+      const {localTracker}=await import('./tracker.mjs?v=9')
       detect=await localTracker()
       self.postMessage({ready:true})
     }else{

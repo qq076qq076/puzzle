@@ -1,6 +1,6 @@
-import {SevenMotion} from './seven.mjs'
-import {Expressions,templeZones} from './expressions.mjs?v=8'
-import {createTracker} from './tracker.mjs?v=8'
+import {SevenMotion} from './seven.mjs?v=9'
+import {Expressions,templeZones} from './expressions.mjs?v=9'
+import {createTracker} from './tracker.mjs?v=9'
 import {mobile} from './device.js'
 
 export let expression = {}
@@ -148,11 +148,12 @@ function applySample(result,now) {
     return
   }
   const hands=result.poses || []
-  const motion=input.base ? seven.update(hands,now) : {phase:'idle'}
+  const sensitivity=$('input').valueAsNumber
+  const motion=input.base ? seven.update(hands,now,sensitivity) : {phase:'idle'}
   // A hand performing the seven gesture cannot also trigger an eye beam.
   const gesture=hands.filter(h=>!h.up && !h.forward && h!==seven.track && h.temple)
     .sort((a,b)=>a.temple.distance-b.temple.distance)[0]?.temple
-  const state=input.update(result.values,now,$('input').valueAsNumber,result.pose,gesture)
+  const state=input.update(result.values,now,sensitivity,result.pose,gesture)
   if(motion.shot){
     shotPending=true
     firedUntil=now+320
@@ -173,7 +174,7 @@ function applySample(result,now) {
   const ready=motion.phase==='ready',raising=motion.phase==='raising'
   const fired=now<firedUntil
   meter('#cannon',fired||ready?1:raising?.5:0,fired?'發射！':ready?'向前指':raising?'保持':'比七')
-  const message = ready?'保持「七」，食指轉向鏡頭發射火砲！':fired?'火砲發射！再比一次「七」可重新發射。':state.wind ? '持續嘟嘴，轉頭把街景和瓦礫吹走！' : state.blast ? '轉頭掃射，閉嘴停火。' : state.beam ? '雙眼雷射發射中！' :
+  const message = ready?'食指往鏡頭方向轉，拇指可以放鬆。':fired?'火砲發射！再比一次「七」可重新發射。':state.wind ? '持續嘟嘴，轉頭把街景和瓦礫吹走！' : state.blast ? '轉頭掃射，閉嘴停火。' : state.beam ? '雙眼雷射發射中！' :
     '手指放進眼角光圈、張嘴掃射、嘟嘴吹風。'
   if (hint.textContent!==message) hint.textContent=message
 }

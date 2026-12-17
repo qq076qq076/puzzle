@@ -1,5 +1,5 @@
-import {sevenPose} from './seven.mjs'
-import {features,facePose,templeGesture} from './expressions.mjs?v=8'
+import {sevenPose} from './seven.mjs?v=9'
+import {features,facePose,templeGesture} from './expressions.mjs?v=9'
 
 export async function localTracker(){
   const {FaceLandmarker,HandLandmarker,FilesetResolver}=await import('./vision_bundle.mjs')
@@ -12,7 +12,7 @@ export async function localTracker(){
     }),
     HandLandmarker.createFromOptions(files,{
       baseOptions:{modelAssetPath:new URL('./hand_landmarker.task',import.meta.url).href},
-      runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45
+      runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.4,minHandPresenceConfidence:.38,minTrackingConfidence:.4
     })
   ])
   return (image,now)=>{
@@ -28,7 +28,7 @@ export async function localTracker(){
     const handResult=hands.detectForVideo(image,now)
     const w=image.videoWidth||image.width,h=image.videoHeight||image.height
     const poses=handResult.landmarks.map((hand,i)=>({
-      ...sevenPose(hand,handResult.worldLandmarks[i],handResult.handedness[i]?.[0]?.categoryName,w,h),
+      ...sevenPose(hand,handResult.worldLandmarks[i],handResult.handedness[i]?.[0]?.categoryName,w,h,handResult.handedness[i]?.[0]?.score),
       temple:templeGesture(points,[hand],w,h)
     }))
     const gesture=poses.filter(p=>p.temple).sort((a,b)=>a.temple.distance-b.temple.distance)[0]?.temple
@@ -62,7 +62,7 @@ export async function createTracker(background){
     return fallback
   }
   try{
-    worker=new Worker(new URL('./tracker-worker.js?v=8',import.meta.url))
+    worker=new Worker(new URL('./tracker-worker.js?v=9',import.meta.url))
     await request({init:true})
   }catch(error){return recover(error)}
   return async(video,now)=>{

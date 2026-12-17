@@ -1,4 +1,4 @@
-import {observeCamera,startCamera,stop} from './app.js?v=8'
+import {observeCamera,startCamera,stop} from './app.js?v=9'
 
 const $=s=>document.querySelector(s)
 const start=$('#start'), notice=$('#notice'), setup=$('#setup')
@@ -62,7 +62,7 @@ $('#reset').addEventListener('click',prepare,true)
 
 async function preload(){
   try{
-    game=await import('./game.js?v=8')
+    game=await import('./game.js?v=9')
     await game.readyToPlay
     townReady=true
     $('#loading').hidden=true

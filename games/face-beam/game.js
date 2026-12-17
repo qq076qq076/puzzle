@@ -7,7 +7,7 @@ import {windTrails} from './wind.js'
 import * as T from './three.mjs'
 import {createLasers} from './lasers.mjs'
 import {town} from './town.js'
-import {expression, suspendTracking, takeShot} from './app.js?v=8'
+import {expression, suspendTracking, takeShot} from './app.js?v=9'
 
 const $=s=>document.querySelector(s)
 const world=$('#world'), fx=$('#fx'), ctx=fx.getContext('2d'), menu=$('dialog')

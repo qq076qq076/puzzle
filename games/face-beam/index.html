@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>顏面發光！｜小鎮大破壞</title>
-<link rel="stylesheet" href="game.css?v=8">
-<link rel="stylesheet" href="home.css?v=8">
+<link rel="stylesheet" href="game.css?v=9">
+<link rel="stylesheet" href="home.css?v=9">
 <body data-stage="home">
 <section id="gate" aria-labelledby="title">
   <div id="cover">
@@ -57,7 +57,7 @@
 <dialog>
 <h2>小鎮大破壞</h2>
 <p>用方向鍵或拖曳環視小鎮，按 R 置中。手機可啟用體感，讓螢幕保持朝向自己。</p>
-<p>鏡頭校正後，左右轉頭或抬頭低頭瞄準。把手指放在任一側眼角外的太陽穴旁，保持 0.15 秒即可持續發射雙眼雷射，移開手就會停止。張嘴 0.2 秒啟動光炮，保持張嘴並轉頭掃射，閉嘴停火。火砲請伸出拇指和食指比「七」，其餘三指收起。食指先朝上，看到「向前指」再轉向鏡頭，一次發一炮。也可按 G 或點火砲。嘟嘴或按住 W 持續吹風，可吹倒街邊物件並推動瓦礫。也可直接按住空白鍵發射雷射或按住 F 放光炮。</p>
+<p>鏡頭校正後，左右轉頭或抬頭低頭瞄準。把手指放在任一側眼角外的太陽穴旁，保持 0.15 秒即可持續發射雙眼雷射，移開手就會停止。張嘴 0.2 秒啟動光炮，保持張嘴並轉頭掃射，閉嘴停火。火砲請伸出拇指和食指比「七」，其餘三指收起。食指先朝上，看到「向前指」就把食指轉向鏡頭，拇指可以放鬆。每次動作發一炮。也可按 G 或點火砲。嘟嘴或按住 W 持續吹風，可吹倒街邊物件並推動瓦礫。也可直接按住空白鍵發射雷射或按住 F 放光炮。</p>
 <label>觸發靈敏度<input type="range" min="0" max="100" value="50"></label>
 
 <button id="resume">繼續遊戲</button> <button id="rebuild">重建城鎮</button>
@@ -84,7 +84,7 @@
       button.textContent='正在啟動…'
     }
     const timeout=setTimeout(retry,30000)
-    import('./entry.js?v=8').then(({begin})=>{
+    import('./entry.js?v=9').then(({begin})=>{
       clearTimeout(timeout)
       if(failed)return
       button.disabled=false
